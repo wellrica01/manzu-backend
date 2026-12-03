@@ -39,6 +39,8 @@ const CAPABILITIES = Object.freeze([
   'inventory.delete',
   'inventory.price.edit',
   'inventory.stock.adjust',
+  'inventory.receive',
+  'inventory.adjust',
 
   // Sales and earnings
   'sales.view',
@@ -120,6 +122,7 @@ const ROLE_CAPABILITIES = Object.freeze({
     // + receiving and counting stock (D-2 pending)
     'inventory.edit',
     'inventory.stock.adjust',
+    'inventory.receive',
   ])),
   [ROLES.PHARMACIST]: Object.freeze(new Set([
     // TECHNICIAN
@@ -136,7 +139,8 @@ const ROLE_CAPABILITIES = Object.freeze({
     'self.pin.change',
     'inventory.edit',
     'inventory.stock.adjust',
-    // + clinical
+    'inventory.receive',
+    'inventory.adjust',
     'inventory.delete',
     'prescription.view',
     'prescription.verify',
@@ -156,6 +160,8 @@ const ROLE_CAPABILITIES = Object.freeze({
     'inventory.delete',
     'inventory.price.edit',
     'inventory.stock.adjust',
+    'inventory.receive',
+    'inventory.adjust',
     'sales.view',
     'sales.view.own',
     'sales.export',

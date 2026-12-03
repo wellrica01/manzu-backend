@@ -89,6 +89,13 @@ const ACTIONS = {
   POS_SALE_VOIDED: 'pos.sale.voided',
   POS_SALE_REFUNDED: 'pos.sale.refunded',
 
+  // New: inventory (P-10)
+  INVENTORY_RECEIVED: 'inventory.received',
+  INVENTORY_ADJUSTED: 'inventory.adjusted',
+  INVENTORY_ADJUSTMENT_APPROVED: 'inventory.adjustment.approved',
+  INVENTORY_PRICE_CHANGED: 'inventory.price.changed',
+  INVENTORY_ARCHIVED: 'inventory.archived',
+
   // New: post-commit notifications (P-13c-c). Best-effort; never fail-closed.
   ALERT_DELIVERY_FAILED: 'alert.delivery.failed',
 
@@ -213,6 +220,13 @@ const REDACT = {
   POS_SALE_VOIDED: { after: ['receiptNo', 'reasonCode', 'note', 'voidedById', 'lineCount'] },
   POS_SALE_REFUNDED: { after: ['receiptNo', 'amountKobo', 'reasonCode', 'note', 'refundedById', 'full'] },
 
+
+  INVENTORY_RECEIVED:            { after: ['medicationId', 'quantity', 'batchNumber'] },
+  INVENTORY_ADJUSTED:            { after: ['medicationId', 'before', 'after', 'delta', 'reasonCode', 'note'] },
+  INVENTORY_ADJUSTMENT_APPROVED: { after: ['adjustmentId', 'medicationId', 'approvedById'] },
+  INVENTORY_PRICE_CHANGED:       { after: ['medicationId', 'oldPrice', 'newPrice', 'reason'] },
+  INVENTORY_ARCHIVED:            { after: ['medicationId', 'archivedById', 'stockAtArchive'] },
+  
   // Post-commit notification failures. No tokens, no message body, no PII.
   ALERT_DELIVERY_FAILED: { after: ['channel', 'failedFor', 'reason'] },
 

@@ -177,6 +177,8 @@ model MedicationAvailability {
   receivedDate DateTime?
   expiryDate   DateTime?
   batchNumber  String?
+  archivedAt   DateTime? @map("archivedAt") @db.Timestamp(3)
+  archivedById Int?      @map("archivedById")
   Medication   Medication     @relation(fields: [medicationId], references: [id])
   Pharmacy     Pharmacy       @relation(fields: [pharmacyId], references: [id])
   OrderItem    OrderItem[]
@@ -333,6 +335,7 @@ model Pharmacy {
   PushToken              PushToken[]
   Sale                   Sale[]
   BankChange             BankChange[]
+  stockAdjustments       StockAdjustment[]
 
   @@index([licenseNumber])
   @@index([name, state])
@@ -443,6 +446,28 @@ model SaleItem {
   @@map("SaleItem")
 }
 
+
+model StockAdjustment {
+  id           Int      @id @default(autoincrement())
+  pharmacyId   Int      @map("pharmacyId")
+  medicationId Int      @map("medicationId")
+  userId       Int      @map("userId")
+  before       Int
+  after        Int
+  delta        Int
+  reasonCode   String   @map("reasonCode") @db.VarChar(20)
+  note         String?  @db.VarChar(200)
+  status       String   @default("APPLIED") @db.VarChar(20)
+  approvedById Int?     @map("approvedById")
+  createdAt    DateTime @default(now()) @map("createdAt") @db.Timestamp(3)
+
+  pharmacy Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+
+  @@index([pharmacyId, createdAt(sort: Desc)])
+  @@index([medicationId, createdAt(sort: Desc)])
+  @@map("StockAdjustment")
+}
+
 model PushToken {
   id           Int          @id @default(autoincrement())
   userId       Int
@@ -509,6 +534,8 @@ model PriceHistory {
   pharmacyId             Int
   price                  Float
   recordedAt             DateTime               @default(now())
+  oldPrice               Float? @map("oldPrice")
+  changedById            Int?   @map("changedById")
   MedicationAvailability MedicationAvailability @relation(fields: [medicationId, pharmacyId], references: [medicationId, pharmacyId])
 }
 
