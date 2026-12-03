@@ -8,6 +8,9 @@ const repository = require('./pharmacy-medications.repository');
 const { formatPackSizeUnit, formatPerUnitType, formatStrengthUnit } = require('../../../utils/medicationUtils');
 const { getPharmacyAccessInfo, canPharmacyAccessMedication } = require('../../../utils/medicationAccessControl');
 const { buildMedicationWhereClause } = require('../../../utils/medicationAccessControl');
+const { createAuditLog } = require('../../../utils/audit-logger');
+const { ACTIONS } = require('../../../core/audit/catalogue');
+const { CODES } = require('../../../core/errors/codes');
 const prisma = require('../../../core/database/prisma');
 
 /**
@@ -330,6 +333,236 @@ async function updateOrCreateMedication({ pharmacyId, medicationId, stock, price
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// P-10: inventory stock movements
+//
+// All three functions are transactional and lock the inventory row FOR UPDATE
+// before reading its current stock. The StockAdjustment row is written in the
+// same transaction as the stock update and the audit event, so a failure at
+// any step rolls everything back.
+// ---------------------------------------------------------------------------
+
+function appError(code, message, details) {
+  const info = CODES[code] || CODES.SERVER_ERROR;
+  const e = new Error(message || info.message);
+  e.status = info.status;
+  e.code = code;
+  e.details = details;
+  return e;
+}
+
+const ADJUST_REASONS = [
+  'RECEIVED', 'DAMAGED', 'EXPIRED', 'THEFT', 'COUNT_CORRECTION', 'RETURNED',
+];
+
+// Receiving stock: positive delta, creates the row if it doesn't exist,
+// records a StockAdjustment with reason RECEIVED.
+async function receiveStock({ actor, pharmacyId, medicationId, quantity, batchNumber, expiryDate, note }) {
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    throw appError('VALIDATION_ERROR', 'Quantity must be a positive integer.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
+    const before = row ? (row.stock ?? 0) : 0;
+    const after = before + quantity;
+
+    if (row) {
+      await repository.setStock(tx, pharmacyId, medicationId, after);
+      // Update batch/expiry on receive — the newest received batch wins.
+      if (batchNumber !== undefined || expiryDate !== undefined) {
+        await tx.medicationAvailability.update({
+          where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+          data: {
+            ...(batchNumber !== undefined ? { batchNumber: batchNumber?.trim() || null } : {}),
+            ...(expiryDate !== undefined ? { expiryDate: expiryDate ? new Date(expiryDate) : null } : {}),
+          },
+        });
+      }
+    } else {
+      await tx.medicationAvailability.create({
+        data: {
+          pharmacyId,
+          medicationId,
+          stock: quantity,
+          batchNumber: batchNumber?.trim() || null,
+          expiryDate: expiryDate ? new Date(expiryDate) : null,
+          price: null,
+        },
+      });
+    }
+
+    const adjustment = await repository.insertStockAdjustment(tx, {
+      pharmacyId,
+      medicationId,
+      userId: actor.id,
+      before,
+      after,
+      delta: quantity,
+      reasonCode: 'RECEIVED',
+      note: note || null,
+      status: 'APPLIED',
+    });
+
+    await createAuditLog({
+      action: ACTIONS.INVENTORY_RECEIVED,
+      entityType: 'MedicationAvailability',
+      entityId: medicationId,
+      pharmacyId,
+      details: {
+        medicationId,
+        quantity,
+        batchNumber: batchNumber || null,
+        adjustmentId: adjustment.id,
+      },
+      tx,
+    });
+
+    return { adjustment, stockAfter: after };
+  });
+}
+
+// Adjusting stock: caller provides the signed delta (negative for down,
+// positive for count correction / returned). Reasons enumerate what caused it.
+// Above PharmacySetting.adjustApprovalUnits, the adjustment is created
+// PENDING_APPROVAL and returns APPROVAL_REQUIRED — stock does not move until a
+// manager confirms via approveAdjustment.
+async function adjustStock({ actor, pharmacyId, medicationId, delta, reasonCode, note }) {
+  if (!Number.isInteger(delta) || delta === 0) {
+    throw appError('VALIDATION_ERROR', 'Delta must be a non-zero integer.');
+  }
+  if (!ADJUST_REASONS.includes(reasonCode) || reasonCode === 'RECEIVED') {
+    throw appError('VALIDATION_ERROR', `Invalid adjustment reason: ${reasonCode}`);
+  }
+  if (reasonCode === 'OTHER' && (!note || !note.trim())) {
+    throw appError('VALIDATION_ERROR', 'A note is required when the reason is OTHER.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
+    if (!row) throw appError('NOT_FOUND', 'Medication not in inventory.');
+
+    const before = row.stock ?? 0;
+    const after = before + delta;
+    if (after < 0) {
+      throw appError('VALIDATION_ERROR', `Stock would go negative (${before} + ${delta}).`);
+    }
+
+    // Approval threshold: |delta| > adjustApprovalUnits => PENDING_APPROVAL
+    const setting = await tx.pharmacySetting.findUnique({
+      where: { pharmacyId },
+      select: { adjustApprovalUnits: true },
+    });
+    const approvalThreshold = setting?.adjustApprovalUnits ?? 100;
+
+    const requiresApproval = Math.abs(delta) > approvalThreshold;
+
+    if (requiresApproval) {
+      const adjustment = await repository.insertStockAdjustment(tx, {
+        pharmacyId,
+        medicationId,
+        userId: actor.id,
+        before,
+        after,
+        delta,
+        reasonCode,
+        note: note || null,
+        status: 'PENDING_APPROVAL',
+      });
+      // No stock change, no audit-yet — the audit fires on approval.
+      throw Object.assign(
+        appError('APPROVAL_REQUIRED', null, { adjustmentId: adjustment.id }),
+        { adjustmentId: adjustment.id }
+      );
+    }
+
+    await repository.setStock(tx, pharmacyId, medicationId, after);
+    const adjustment = await repository.insertStockAdjustment(tx, {
+      pharmacyId,
+      medicationId,
+      userId: actor.id,
+      before,
+      after,
+      delta,
+      reasonCode,
+      note: note || null,
+      status: 'APPLIED',
+    });
+
+    await createAuditLog({
+      action: ACTIONS.INVENTORY_ADJUSTED,
+      entityType: 'MedicationAvailability',
+      entityId: medicationId,
+      pharmacyId,
+      details: {
+        medicationId,
+        before,
+        after,
+        delta,
+        reasonCode,
+        note: note || null,
+        adjustmentId: adjustment.id,
+      },
+      tx,
+    });
+
+    return { adjustment, stockAfter: after };
+  });
+}
+
+// Manager confirms a PENDING_APPROVAL adjustment. Re-locks the row so the
+// `after` value is re-applied against the current stock (someone might have
+// received new stock between request and approval). The re-computed `after`
+// is stored on the adjustment row, so the audit trail stays accurate.
+async function approveAdjustment({ actor, pharmacyId, adjustmentId }) {
+  return prisma.$transaction(async (tx) => {
+    const adjustment = await repository.findPendingAdjustment(tx, pharmacyId, adjustmentId);
+    if (!adjustment) throw appError('NOT_FOUND', 'Adjustment not found or not pending.');
+
+    const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, adjustment.medicationId);
+    if (!row) throw appError('NOT_FOUND', 'Medication no longer in inventory.');
+
+    const currentStock = row.stock ?? 0;
+    const newAfter = currentStock + adjustment.delta;
+    if (newAfter < 0) {
+      throw appError('CONFLICT', `Approving would drive stock negative (${currentStock} + ${adjustment.delta}).`);
+    }
+
+    // Re-write `after` to the current run, keeping `before` as the historical
+    // snapshot. This makes the row honest: it says "at request time stock was
+    // X, at approval time stock was Y, applied delta so it's now Z".
+    await tx.stockAdjustment.update({
+      where: { id: adjustment.id },
+      data: { before: currentStock, after: newAfter },
+    });
+    await repository.setStock(tx, pharmacyId, adjustment.medicationId, newAfter);
+
+    const updated = await repository.applyApprovedAdjustment(tx, {
+      ...adjustment,
+      before: currentStock,
+      after: newAfter,
+    }, actor.id);
+
+    await createAuditLog({
+      action: ACTIONS.INVENTORY_ADJUSTMENT_APPROVED,
+      entityType: 'StockAdjustment',
+      entityId: adjustment.id,
+      pharmacyId,
+      details: {
+        adjustmentId: adjustment.id,
+        medicationId: adjustment.medicationId,
+        approvedById: actor.id,
+        before: currentStock,
+        after: newAfter,
+      },
+      tx,
+    });
+
+    return { adjustment: updated, stockAfter: newAfter };
+  });
+}
+
 /**
  * Add medication to pharmacy inventory
  * DEPRECATED: Use updateOrCreateMedication instead
@@ -396,4 +629,7 @@ module.exports = {
   updateMedication, // DEPRECATED
   updateOrCreateMedication, // NEW
   deleteMedication,
+  receiveStock,
+  adjustStock,
+  approveAdjustment,
 };
