@@ -1052,19 +1052,24 @@ router.post(
   }
 );
 
-// GET /pharmacy/sales - Fetch sales with pagination and filters
 router.get('/sales', authenticatePharmacy,
   requireCapability('sales.view.own', { tier: 'T0', rate: 'read' }),
   async (req, res) => {
   try {
-    const { 
+    const {
       date, startDate, endDate, paymentMethod, minAmount, maxAmount,
       page = 1, limit = 20
     } = req.query;
-    
+
+    // sales.view.all → pharmacy-wide, with revenue stats.
+    // sales.view.own → cashierId = actor only, no revenue stats.
+    const canSeeAll = (req.user.capabilities || []).includes('sales.view.all');
+
     let where = { pharmacyId: req.user.pharmacyId };
-    
-    // Date filtering
+    if (!canSeeAll) {
+      where.cashierId = req.user.userId;
+    }
+
     if (date) {
       const start = new Date(date + 'T00:00:00.000Z');
       const end = new Date(date + 'T23:59:59.999Z');
@@ -1075,23 +1080,17 @@ router.get('/sales', authenticatePharmacy,
         lte: new Date(endDate + 'T23:59:59.999Z')
       };
     }
-    
-    // Payment method filter
-    if (paymentMethod) {
-      where.paymentMethod = paymentMethod;
-    }
-    
-    // Amount range filter
+
+    if (paymentMethod) where.paymentMethod = paymentMethod;
+
     if (minAmount || maxAmount) {
       where.total = {};
       if (minAmount) where.total.gte = parseFloat(minAmount);
       if (maxAmount) where.total.lte = parseFloat(maxAmount);
     }
-    
+
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const isManager = req.user.role === 'MANAGER';
-    
     const [sales, total, allSales] = await Promise.all([
       prisma.sale.findMany({
         where,
@@ -1102,22 +1101,22 @@ router.get('/sales', authenticatePharmacy,
       prisma.sale.count({ where }),
       prisma.sale.findMany({
         where,
-        select: isManager
-          ? { total: true, paymentMethod: true }
+        select: canSeeAll
+          ? { total: true, totalKobo: true, paymentMethod: true }
           : { paymentMethod: true },
       })
     ]);
 
     const stats = {
-      ...(isManager
-        ? { totalRevenue: allSales.reduce((sum, s) => sum + s.total, 0) }
+      ...(canSeeAll
+        ? { totalRevenue: allSales.reduce((sum, s) => sum + (Number(s.totalKobo) || 0) / 100, 0) }
         : {}),
       cashSales: allSales.filter(s => s.paymentMethod === 'CASH').length,
       cardSales: allSales.filter(s => s.paymentMethod === 'CARD').length,
     };
-    
-    res.status(200).json({ 
-      message: 'Sales fetched', 
+
+    res.status(200).json({
+      message: 'Sales fetched',
       sales,
       pagination: {
         page: parseInt(page),
