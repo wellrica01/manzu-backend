@@ -22,6 +22,7 @@ const { requireCapability } = require('../core/authz/require-capability');
 const { requireStepUp } = require('../core/authz/require-stepup');
 const { shape } = require('../core/authz/shapers/dashboard');
 const { sendError } = require('../core/errors/send-error');
+const { checkCapability } = require('../core/authz/check-capability');
 
 const router = express.Router();
 const supabase = require('../utils/supabaseClient')
@@ -621,105 +622,265 @@ router.get('/medications', authenticatePharmacy, requireCapability('inventory.vi
   }
 });
 
-// POST /pharmacy/medications - Simplified (now upserts)
-router.post('/medications', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('inventory.edit', { tier: 'T0', rate: 'write' }), async (req, res) => {
-  try {
-    const { medicationId, stock, price, receivedDate, expiryDate, batchNumber } = req.body;
 
-    const { error } = validateAddMedication({ medicationId, stock, price, batchNumber });
-    if (error) {
-      console.error('Validation error:', error.message);
-      return res.status(400).json({ message: error.message });
-    }
+// POST /pharmacy/medications — receive stock or upsert an inventory line (P-10).
+// The route carries inventory.receive (the primary effect). The handler also
+// dispatches per-field: a price field needs inventory.price.edit, an
+// inventory.edit-only field needs inventory.edit.
+router.post('/medications', authenticatePharmacy,
+  requireCapability('inventory.receive', { tier: 'T0', rate: 'stock_adjust' }),
+  async (req, res) => {
+    try {
+      const { medicationId, stock, price, receivedDate, expiryDate, batchNumber } = req.body;
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
 
-    const medication = await pharmacyMedicationsService.updateOrCreateMedication({
-      pharmacyId: req.user.pharmacyId,
-      medicationId: Number(medicationId),
-      stock: Number(stock),
-      price: parseFloat(Number(price).toFixed(2)),
-      receivedDate,
-      expiryDate,
-      batchNumber,
-    });
-    
-    res.status(200).json({ 
-      message: 'Inventory updated successfully', 
-      medication 
-    });
-  } catch (error) {
-    console.error('Update medication error:', { message: error.message, stack: error.stack });
-    
-    if (error.message.includes('cannot stock this medication')) {
-      return res.status(403).json({ message: error.message });
+      // Per-field checks. POST is the "receive" route, so the inventory.receive
+      // middleware covers the main case, but a price field on a new line still
+      // needs inventory.price.edit, and other fields need inventory.edit.
+      if (price !== undefined && price !== null) {
+        checkCapability(actor, 'inventory.price.edit');
+      }
+      if (batchNumber !== undefined || receivedDate !== undefined || expiryDate !== undefined) {
+        checkCapability(actor, 'inventory.edit');
+      }
+
+      const { error } = validateAddMedication({ medicationId, stock, price, batchNumber });
+      if (error) {
+        return sendError(res, 400, 'VALIDATION_ERROR', error.message, { requestId: req.requestId });
+      }
+
+      const medication = await pharmacyMedicationsService.updateOrCreateMedication({
+        pharmacyId: req.user.pharmacyId,
+        medicationId: Number(medicationId),
+        stock: Number(stock),
+        price: parseFloat(Number(price).toFixed(2)),
+        receivedDate,
+        expiryDate,
+        batchNumber,
+        actor,
+      });
+
+      res.status(200).json({ message: 'Inventory updated successfully', medication });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId, ...(error.details || {}),
+        });
+      }
+      console.error('POST /medications error:', { message: error.message, stack: error.stack });
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
     }
-    
-    res.status(500).json({
-      message: 'Internal server error',
-      requestId: req.requestId,
-    });
   }
-});
+);
 
-// PATCH /pharmacy/medications/:medicationId - Now also uses upsert
-router.patch('/medications/:medicationId', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('inventory.edit', { tier: 'T0', rate: 'write' }), async (req, res) => {
-  try {
-    const { medicationId } = req.params;
-    const { stock, price, receivedDate, expiryDate, batchNumber } = req.body;
-    
-    const { error } = validateUpdateMedication({ medicationId, stock, price, receivedDate, expiryDate, batchNumber });
-    if (error) {
-      return res.status(400).json({ message: error.message });
-    }
+// PATCH /pharmacy/medications/:medicationId — the per-field dispatch route.
+// Route carries inventory.view (the lowest capability any authenticated caller
+// has). The handler dispatches per field:
+//   stock up    -> inventory.receive
+//   stock down  -> inventory.adjust
+//   price       -> inventory.price.edit
+//   other fields-> inventory.edit
+router.patch('/medications/:medicationId', authenticatePharmacy,
+  requireCapability('inventory.view', { tier: 'T0', rate: 'write' }),
+  async (req, res) => {
+    try {
+      const { medicationId } = req.params;
+      const { stock, price, receivedDate, expiryDate, batchNumber } = req.body;
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
 
-    const updatedMedication = await pharmacyMedicationsService.updateOrCreateMedication({
-      pharmacyId: req.user.pharmacyId,
-      medicationId: Number(medicationId),
-      stock: Number(stock),
-      price: parseFloat(Number(price).toFixed(2)),
-      receivedDate,
-      expiryDate,
-      batchNumber,
-    });
-    
-    res.status(200).json({ 
-      message: 'Inventory updated successfully', 
-      medication: updatedMedication 
-    });
-  } catch (error) {
-    console.error('Update medication error:', error);
-    
-    if (error.message.includes('cannot stock this medication')) {
-      return res.status(403).json({ message: error.message });
+      const { error } = validateUpdateMedication({ medicationId, stock, price, receivedDate, expiryDate, batchNumber });
+      if (error) {
+        return sendError(res, 400, 'VALIDATION_ERROR', error.message, { requestId: req.requestId });
+      }
+
+      // Determine the required capability for the stock field (if present).
+      // The service handles the absolute-to-delta conversion; the route only
+      // decides which capability the caller must have.
+      if (stock !== undefined && stock !== null) {
+        // "Up" means the absolute value would be greater than current — but the
+        // route doesn't know the current value. Rather than a read here, we
+        // require BOTH capabilities on PATCH: if the caller can't receive AND
+        // can't adjust, deny. If they can do one, the service's delta computation
+        // will reject the direction they can't do (with FORBIDDEN_CAPABILITY).
+        // This is conservative but avoids a per-request read.
+        const canReceive = actor.capabilities.includes('inventory.receive');
+        const canAdjust = actor.capabilities.includes('inventory.adjust');
+        if (!canReceive && !canAdjust) {
+          return sendError(res, 403, 'FORBIDDEN_CAPABILITY',
+            'You cannot adjust stock.', { requestId: req.requestId, capability: 'inventory.receive' });
+        }
+      }
+      if (price !== undefined && price !== null) {
+        checkCapability(actor, 'inventory.price.edit');
+      }
+      if (batchNumber !== undefined || receivedDate !== undefined || expiryDate !== undefined) {
+        checkCapability(actor, 'inventory.edit');
+      }
+
+      const updatedMedication = await pharmacyMedicationsService.updateOrCreateMedication({
+        pharmacyId: req.user.pharmacyId,
+        medicationId: Number(medicationId),
+        stock: stock !== undefined ? Number(stock) : undefined,
+        price: price !== undefined ? parseFloat(Number(price).toFixed(2)) : undefined,
+        receivedDate,
+        expiryDate,
+        batchNumber,
+        actor,
+      });
+
+      res.status(200).json({ message: 'Inventory updated successfully', medication: updatedMedication });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId, ...(error.details || {}),
+        });
+      }
+      console.error('PATCH /medications error:', error);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
     }
-    
-    res.status(500).json({
-      message: 'Internal server error',
-      requestId: req.requestId,
-    });
   }
-});
+);
 
-// DELETE remains the same
-router.delete('/medications/:medicationId', authenticatePharmacy, authorizeRoles('MANAGER', 'PHARMACIST'), async (req, res) => {
-  try {
-    const { medicationId } = req.params;
+// DELETE /pharmacy/medications/:medicationId — archive, not delete (P-10).
+// PHARMACIST may only archive zero-stock lines; MANAGER may archive with stock.
+router.delete('/medications/:medicationId', authenticatePharmacy,
+  authorizeRoles('MANAGER', 'PHARMACIST'),
+  requireCapability('inventory.delete', { tier: 'T1', rate: 'write' }),
+  async (req, res) => {
+    try {
+      const { medicationId } = req.params;
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
 
-    const { error } = validateDeleteMedication({ medicationId });
-    if (error) {
-      return res.status(400).json({ message: error.message });
+      const { error } = validateDeleteMedication({ medicationId });
+      if (error) {
+        return sendError(res, 400, 'VALIDATION_ERROR', error.message, { requestId: req.requestId });
+      }
+
+      await pharmacyMedicationsService.archiveMedication({
+        actor, pharmacyId: req.user.pharmacyId, medicationId: Number(medicationId),
+      });
+      res.status(200).json({ message: 'Medication archived' });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId, ...(error.details || {}),
+        });
+      }
+      console.error('DELETE /medications error:', error);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
     }
-
-    await pharmacyMedicationsService.deleteMedication(req.user.pharmacyId, Number(medicationId));
-    res.status(200).json({ message: 'Medication removed from inventory' });
-  } catch (error) {
-    console.error('Delete medication error:', error);
-    res.status(500).json({
-      message: 'Internal server error',
-      requestId: req.requestId,
-    });
   }
-});
+);
 
+// POST /pharmacy/medications/:medicationId/receive — explicit receive (P-10).
+router.post('/medications/:medicationId/receive', authenticatePharmacy,
+  requireCapability('inventory.receive', { tier: 'T0', rate: 'stock_adjust' }),
+  async (req, res) => {
+    try {
+      const { medicationId } = req.params;
+      const { quantity, batchNumber, expiryDate, note } = req.body;
+      const actor = {
+        id: req.user.userId, pharmacyId: req.user.pharmacyId,
+        role: req.user.role, capabilities: req.user.capabilities || [],
+      };
+      const result = await pharmacyMedicationsService.receiveStock({
+        actor, pharmacyId: req.user.pharmacyId, medicationId: Number(medicationId),
+        quantity: Number(quantity), batchNumber, expiryDate, note,
+      });
+      res.status(200).json({
+        message: 'Stock received',
+        adjustment: { id: result.adjustment.id, delta: result.adjustment.delta, stockAfter: result.stockAfter },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId, ...(error.details || {}),
+        });
+      }
+      console.error('POST /medications/:id/receive error:', error);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
+// POST /pharmacy/medications/:medicationId/adjust — explicit adjustment (P-10).
+// Above the approval threshold returns APPROVAL_REQUIRED and creates a
+// PENDING_APPROVAL row.
+router.post('/medications/:medicationId/adjust', authenticatePharmacy,
+  requireCapability('inventory.adjust', { tier: 'T1', rate: 'stock_adjust' }),
+  async (req, res) => {
+    try {
+      const { medicationId } = req.params;
+      const { delta, reasonCode, note } = req.body;
+      const actor = {
+        id: req.user.userId, pharmacyId: req.user.pharmacyId,
+        role: req.user.role, capabilities: req.user.capabilities || [],
+      };
+      const result = await pharmacyMedicationsService.adjustStock({
+        actor, pharmacyId: req.user.pharmacyId, medicationId: Number(medicationId),
+        delta: Number(delta), reasonCode, note,
+      });
+      res.status(200).json({
+        message: 'Stock adjusted',
+        adjustment: { id: result.adjustment.id, delta: result.adjustment.delta, stockAfter: result.stockAfter },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId, ...(error.details || {}),
+        });
+      }
+      console.error('POST /medications/:id/adjust error:', error);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
+// POST /pharmacy/medications/:medicationId/approve-adjustment — manager
+// confirms a PENDING_APPROVAL adjustment. T2 (a fresh PIN or device key).
+router.post('/medications/:medicationId/approve-adjustment', authenticatePharmacy,
+  requireCapability('inventory.adjust', { tier: 'T2', rate: 'team' }),
+  requireStepUp('inventory.adjust'),
+  async (req, res) => {
+    try {
+      const { adjustmentId } = req.body;
+      const actor = {
+        id: req.user.userId, pharmacyId: req.user.pharmacyId,
+        role: req.user.role, capabilities: req.user.capabilities || [],
+      };
+      const result = await pharmacyMedicationsService.approveAdjustment({
+        actor, pharmacyId: req.user.pharmacyId, adjustmentId: Number(adjustmentId),
+      });
+      res.status(200).json({
+        message: 'Adjustment approved',
+        adjustment: { id: result.adjustment.id, status: result.adjustment.status, stockAfter: result.stockAfter },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId, ...(error.details || {}),
+        });
+      }
+      console.error('POST /medications/:id/approve-adjustment error:', error);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
 
 // GET /pharmacy/users - Fetch pharmacy users (manager only)
 router.get('/users', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('team.view', { tier: 'T0', rate: 'read' }), async (req, res) => {

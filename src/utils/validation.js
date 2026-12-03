@@ -418,12 +418,12 @@ function validateAddMedication(data) {
 function validateUpdateMedication(data) {
   const schema = Joi.object({
     medicationId: Joi.number().integer().required(),
-    stock: Joi.number().integer().min(0).required(),
-    price: Joi.number().precision(2).min(0).required(),
+    stock: Joi.number().integer().min(0).optional(),
+    price: Joi.number().precision(2).min(0).optional(),
     receivedDate: Joi.date().optional().allow(null),
     expiryDate: Joi.date().optional().allow(null),
     batchNumber: Joi.string().optional(),
-  });
+  }).or('stock', 'price', 'receivedDate', 'expiryDate', 'batchNumber');
   return schema.validate(data, { abortEarly: false });
 }
 

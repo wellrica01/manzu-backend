@@ -13,7 +13,6 @@
   "DELETE /api/admin/therapeutic-classes/:id",
   "DELETE /api/cart/remove-bulk",
   "DELETE /api/cart/remove/:id",
-  "DELETE /api/pharmacy/medications/:medicationId",
   "DELETE /api/prescription/remove/:id/medications",
   "DELETE /api/prescription/remove/:id/medications/:prescriptionMedicationId",
   "GET /api/admin/active-substances",

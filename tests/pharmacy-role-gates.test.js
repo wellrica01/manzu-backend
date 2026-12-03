@@ -83,39 +83,41 @@ describe('Pharmacy role authorization', () => {
 });
 
 describe('Medication write permissions', () => {
-  test('POST /medications requires MANAGER', () => {
-    expect(pharmacyRoutes).toContain(
-      "router.post('/medications', authenticatePharmacy, authorizeRoles('MANAGER')"
+  test('POST /medications is capability-gated by inventory.receive', () => {
+    expect(pharmacyRoutes).toMatch(
+      /router\.post\(\s*['"]\/medications['"]\s*,\s*authenticatePharmacy\s*,\s*requireCapability\(\s*['"]inventory\.receive['"]/
     );
   });
 
-  test('PATCH /medications/:medicationId requires MANAGER', () => {
-    expect(pharmacyRoutes).toContain(
-      "router.patch('/medications/:medicationId', authenticatePharmacy, authorizeRoles('MANAGER')"
+  test('PATCH /medications/:medicationId is capability-gated by inventory.view (per-field dispatch inside)', () => {
+    expect(pharmacyRoutes).toMatch(
+      /router\.patch\(\s*['"]\/medications\/:medicationId['"]\s*,\s*authenticatePharmacy\s*,\s*requireCapability\(\s*['"]inventory\.view['"]/
     );
   });
 
-  test('DELETE /medications/:medicationId allows MANAGER and PHARMACIST', () => {
-    expect(pharmacyRoutes).toContain(
-      "router.delete('/medications/:medicationId', authenticatePharmacy, authorizeRoles('MANAGER', 'PHARMACIST')"
+  test('DELETE /medications/:medicationId keeps authorizeRoles(MANAGER, PHARMACIST) and adds inventory.delete', () => {
+    // The route file wraps across multiple lines; match the pattern loosely.
+    expect(pharmacyRoutes).toMatch(
+      /router\.delete\(\s*['"]\/medications\/:medicationId['"]\s*,\s*authenticatePharmacy\s*,\s*authorizeRoles\(\s*['"]MANAGER['"]\s*,\s*['"]PHARMACIST['"]\s*\)/
+    );
+    expect(pharmacyRoutes).toMatch(
+      /requireCapability\(\s*['"]inventory\.delete['"]/
     );
   });
 
+  // The runAuthorization tests below stay unchanged — they exercise authorizeRoles()
+  // directly, not the route source.
   const runAuthorization = (role, allowedRoles) => {
-    const req = {
-      user: { userId: 10, pharmacyId: 20, role },
-    };
+    const req = { user: { userId: 10, pharmacyId: 20, role } };
     const res = {};
     res.status = jest.fn(() => res);
     res.json = jest.fn(() => res);
     const next = jest.fn();
-
     authorizeRoles(...allowedRoles)(req, res, next);
-
     return { res, next };
   };
 
-  test('PHARMACIST is denied medication creation and update', () => {
+  test('PHARMACIST is denied medication creation and update (authorizeRoles direct)', () => {
     for (const allowedRoles of [['MANAGER']]) {
       const { res, next } = runAuthorization('PHARMACIST', allowedRoles);
       expect(res.status).toHaveBeenCalledWith(403);
@@ -123,22 +125,14 @@ describe('Medication write permissions', () => {
     }
   });
 
-  test('PHARMACIST is allowed medication deletion', () => {
-    const { res, next } = runAuthorization(
-      'PHARMACIST',
-      ['MANAGER', 'PHARMACIST']
-    );
-
+  test('PHARMACIST is allowed medication deletion (authorizeRoles direct)', () => {
+    const { res, next } = runAuthorization('PHARMACIST', ['MANAGER', 'PHARMACIST']);
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  test('STAFF is denied medication deletion', () => {
-    const { res, next } = runAuthorization(
-      'STAFF',
-      ['MANAGER', 'PHARMACIST']
-    );
-
+  test('STAFF is denied medication deletion (authorizeRoles direct)', () => {
+    const { res, next } = runAuthorization('STAFF', ['MANAGER', 'PHARMACIST']);
     expect(res.status).toHaveBeenCalledWith(403);
     expect(next).not.toHaveBeenCalled();
   });
