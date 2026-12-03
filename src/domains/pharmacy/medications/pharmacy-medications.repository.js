@@ -225,6 +225,113 @@ async function upsertMedicationInInventory(medicationId, pharmacyId, data) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// P-10: inventory integrity — transactional helpers
+// Every function here takes an optional `tx` (a Prisma transaction client).
+// Callers must pass the tx when they're inside a `prisma.$transaction` so the
+// adjustment row, the stock update, and the audit event commit or roll back
+// together.
+// ---------------------------------------------------------------------------
+
+// Read the inventory row inside a tx with FOR UPDATE so the current stock is
+// authoritative. Returns null when the row doesn't exist (a first-time receive
+// creates it, a downward adjust does not).
+async function findInventoryRowForUpdate(tx, pharmacyId, medicationId) {
+  const rows = await tx.$queryRaw`
+    SELECT "medicationId", "pharmacyId", stock, price, "expiryDate", "batchNumber",
+           "archivedAt", "archivedById"
+    FROM "MedicationAvailability"
+    WHERE "pharmacyId" = ${pharmacyId}::int
+      AND "medicationId" = ${medicationId}::int
+    FOR UPDATE
+  `;
+  return rows[0] || null;
+}
+
+// Write the StockAdjustment row. Caller provides before/after/delta computed
+// under the row lock; this is a straight insert.
+async function insertStockAdjustment(tx, data) {
+  return tx.stockAdjustment.create({
+    data: {
+      pharmacyId: data.pharmacyId,
+      medicationId: data.medicationId,
+      userId: data.userId,
+      before: data.before,
+      after: data.after,
+      delta: data.delta,
+      reasonCode: data.reasonCode,
+      note: data.note || null,
+      status: data.status || 'APPLIED',
+      approvedById: data.approvedById || null,
+    },
+  });
+}
+
+// Unconditional stock set. The delta and approval logic have already been
+// validated under the lock in findInventoryRowForUpdate.
+async function setStock(tx, pharmacyId, medicationId, newStock) {
+  return tx.medicationAvailability.update({
+    where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+    data: { stock: newStock },
+  });
+}
+
+// Append a PriceHistory row (oldPrice + newPrice + actor). The existing
+// PriceHistory table already has price + recordedAt; P-10 adds oldPrice and
+// changedById, so the row is fully attributed.
+async function insertPriceHistory(tx, data) {
+  return tx.priceHistory.create({
+    data: {
+      medicationId: data.medicationId,
+      price: data.newPrice,
+      oldPrice: data.oldPrice,
+      changedById: data.changedById,
+    },
+  });
+}
+
+// Set archivedAt + archivedById. The row stays; queries filter it out.
+async function setArchived(tx, pharmacyId, medicationId, archivedById) {
+  return tx.medicationAvailability.update({
+    where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+    data: { archivedAt: new Date(), archivedById },
+  });
+}
+
+// Find a PENDING_APPROVAL adjustment for the manager's confirm route. Scoped
+// to the pharmacy so a manager can't approve another pharmacy's adjustment.
+async function findPendingAdjustment(tx, pharmacyId, adjustmentId) {
+  return tx.stockAdjustment.findFirst({
+    where: {
+      id: adjustmentId,
+      pharmacyId,
+      status: 'PENDING_APPROVAL',
+    },
+  });
+}
+
+// Mark an adjustment APPROVED and apply the stock change. Called by
+// approveAdjustment() after findPendingAdjustment returns the row and the
+// manager has been verified.
+async function applyApprovedAdjustment(tx, adjustment, approvedById) {
+  // Move stock to the `after` value computed at request time. The `after` is
+  // authoritative because the lock is re-taken by the caller (findInventoryRowForUpdate)
+  // before this runs.
+  await tx.medicationAvailability.update({
+    where: {
+      medicationId_pharmacyId: {
+        medicationId: adjustment.medicationId,
+        pharmacyId: adjustment.pharmacyId,
+      },
+    },
+    data: { stock: adjustment.after },
+  });
+  return tx.stockAdjustment.update({
+    where: { id: adjustment.id },
+    data: { status: 'APPLIED', approvedById },
+  });
+}
+
 module.exports = {
   findMedications,
   getInventoryStats,
@@ -236,4 +343,11 @@ module.exports = {
   updateMedicationInInventory,
   upsertMedicationInInventory,
   deleteMedicationFromInventory,
+  findInventoryRowForUpdate,
+  insertStockAdjustment,
+  setStock,
+  insertPriceHistory,
+  setArchived,
+  findPendingAdjustment,
+  applyApprovedAdjustment,
 };
