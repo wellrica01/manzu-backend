@@ -22,6 +22,11 @@ if (/supabase\.co/i.test(DB_URL)) {
   process.exit(2);
 }
 
+if (!/concurrency|test/i.test(DB_URL.split('/').pop())) {
+  console.error('Refusing to run: the database name must contain "concurrency" or "test".');
+  process.exit(2);
+}
+
 const CONCURRENCY = 10;
 
 async function main() {
@@ -29,16 +34,16 @@ async function main() {
   await client.connect();
   try {
     const pharmacy = await client.query(
-      `INSERT INTO "Pharmacy" ("name", "email", "phone", "address", "pharmacyType", "isActive", "createdAt", "updatedAt")
-       VALUES ('concurrency-test', 'concurrency@test.invalid', '0000000000', 'test', 'RETAIL', true, now(), now())
-       RETURNING id`
+      `INSERT INTO "Pharmacy" ("name", "address", "lga", "state", "phone", "licenseNumber", "status", "isActive", "createdAt")
+      VALUES ('concurrency-test', 'test', 'test', 'test', '0000000000', 'CONCURRENCY-TEST-LIC', 'PENDING', true, now())
+      RETURNING id`
     );
     const pharmacyId = pharmacy.rows[0].id;
 
     const medication = await client.query(
-      `INSERT INTO "Medication" ("name", "genericName", "brandName", "prescriptionRequired", "createdAt", "updatedAt")
-       VALUES ('ConcurrencyTest', 'test', 'test', false, now(), now())
-       RETURNING id`
+      `INSERT INTO "Medication" ("brandName", "prescriptionRequired", "createdAt")
+      VALUES ('ConcurrencyTest', false, now())
+      RETURNING id`
     );
     const medicationId = medication.rows[0].id;
 
