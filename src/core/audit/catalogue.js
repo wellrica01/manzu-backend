@@ -86,6 +86,8 @@ const ACTIONS = {
   POS_SALE_CREATED: 'pos.sale.created',
   POS_TOTAL_MISMATCH: 'pos.total.mismatch',
   POS_NO_IDEMPOTENCY_KEY: 'pos.no_idempotency_key',
+  POS_SALE_VOIDED: 'pos.sale.voided',
+  POS_SALE_REFUNDED: 'pos.sale.refunded',
 
   // New: post-commit notifications (P-13c-c). Best-effort; never fail-closed.
   ALERT_DELIVERY_FAILED: 'alert.delivery.failed',
@@ -208,6 +210,8 @@ const REDACT = {
   POS_SALE_CREATED:       { after: ['receiptNo', 'totalKobo', 'lineCount', 'cashierId'] },
   POS_TOTAL_MISMATCH:     { after: ['medicationIds', 'expected', 'received'] },
   POS_NO_IDEMPOTENCY_KEY: { after: ['cashierId'] },
+  POS_SALE_VOIDED: { after: ['receiptNo', 'reasonCode', 'note', 'voidedById', 'lineCount'] },
+  POS_SALE_REFUNDED: { after: ['receiptNo', 'amountKobo', 'reasonCode', 'note', 'refundedById', 'full'] },
 
   // Post-commit notification failures. No tokens, no message body, no PII.
   ALERT_DELIVERY_FAILED: { after: ['channel', 'failedFor', 'reason'] },

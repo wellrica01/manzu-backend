@@ -1137,6 +1137,180 @@ router.get('/sales', authenticatePharmacy,
 });
 
 
+// POST /pharmacy/sales/:id/void — Void a completed sale (P-09).
+// STAFF / TECHNICIAN: own sale within voidWindowMinutes. PHARMACIST / MANAGER:
+// any sale, any time. T1 step-up. Stock restored once per line.
+router.post(
+  '/sales/:id/void',
+  authenticatePharmacy,
+  requireCapability('pos.void', { tier: 'T1', rate: 'void' }),
+  requireStepUp('pos.void'),
+  async (req, res) => {
+    try {
+      const saleId = Number(req.params.id);
+      if (!Number.isInteger(saleId) || saleId <= 0) {
+        return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid sale id.', { requestId: req.requestId });
+      }
+      const { reasonCode, note } = req.body || {};
+
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
+
+      const sale = await pharmacySalesService.voidSale({
+        actor,
+        pharmacyId: req.user.pharmacyId,
+        saleId,
+        reasonCode,
+        note,
+      });
+
+      res.status(200).json({
+        message: 'Sale voided',
+        sale: {
+          id: sale.id,
+          receiptNo: sale.receiptNo,
+          status: sale.status,
+          voidedAt: sale.voidedAt,
+          voidReason: sale.voidReason,
+        },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId,
+          ...(error.details || {}),
+        });
+      }
+      console.error('Void sale error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
+
+// POST /pharmacy/sales/:id/refund — Partial or full refund (P-09).
+router.post(
+  '/sales/:id/refund',
+  authenticatePharmacy,
+  requireCapability('pos.refund', { tier: 'T1', rate: 'void' }),
+  requireStepUp('pos.refund'),
+  async (req, res) => {
+    try {
+      const saleId = Number(req.params.id);
+      if (!Number.isInteger(saleId) || saleId <= 0) {
+        return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid sale id.', { requestId: req.requestId });
+      }
+      const { lines, reasonCode, note } = req.body || {};
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
+      const result = await pharmacySalesService.refundSale({
+        actor,
+        pharmacyId: req.user.pharmacyId,
+        saleId,
+        lines,
+        reasonCode,
+        note,
+      });
+      res.status(200).json({
+        message: 'Refund processed',
+        refundTotalKobo: result.refundTotalKobo,
+        full: result.isFull,
+        original: {
+          id: result.original.id,
+          receiptNo: result.original.receiptNo,
+          status: result.original.status,
+        },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, { requestId: req.requestId, ...(error.details || {}) });
+      }
+      console.error('Refund error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
+// GET /pharmacy/sales/lookup?receipt=NNN — 7-day receipt lookup (P-09).
+router.get(
+  '/sales/lookup',
+  authenticatePharmacy,
+  requireCapability('sales.lookup', { tier: 'T0', rate: 'read' }),
+  async (req, res) => {
+    try {
+      const receiptNo = Number(req.query.receipt);
+      if (!Number.isInteger(receiptNo) || receiptNo <= 0) {
+        return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid receipt.', { requestId: req.requestId });
+      }
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
+      const sale = await pharmacySalesService.lookupSale({
+        actor, pharmacyId: req.user.pharmacyId, receiptNo,
+      });
+      res.status(200).json({ sale });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, { requestId: req.requestId });
+      }
+      console.error('Lookup error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
+// POST /pharmacy/shifts/open and /close — POS shifts (P-09). SHADOW: sales
+// without an open shift are allowed and flagged; this route does not block.
+router.post(
+  '/shifts/open',
+  authenticatePharmacy,
+  requireCapability('pos.shift', { tier: 'T0', rate: 'sale' }),
+  async (req, res) => {
+    try {
+      const { openingCashKobo } = req.body || {};
+      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, capabilities: req.user.capabilities || [] };
+      const shift = await pharmacySalesService.openShift({ actor, pharmacyId: req.user.pharmacyId, openingCashKobo });
+      res.status(201).json({ message: 'Shift opened', shift: { id: shift.id, openedAt: shift.openedAt } });
+    } catch (error) {
+      if (error && error.code && error.status) return sendError(res, error.status, error.code, error.message, { requestId: req.requestId });
+      console.error('Open shift error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
+router.post(
+  '/shifts/close',
+  authenticatePharmacy,
+  requireCapability('pos.shift', { tier: 'T0', rate: 'sale' }),
+  async (req, res) => {
+    try {
+      const { countedCashKobo } = req.body || {};
+      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, capabilities: req.user.capabilities || [] };
+      const shift = await pharmacySalesService.closeShift({ actor, pharmacyId: req.user.pharmacyId, countedCashKobo });
+      res.status(200).json({
+        message: 'Shift closed',
+        shift: { id: shift.id, closedAt: shift.closedAt, expectedCashKobo: String(shift.expectedCashKobo), countedCashKobo: String(shift.countedCashKobo), differenceKobo: String(shift.differenceKobo) },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) return sendError(res, error.status, error.code, error.message, { requestId: req.requestId });
+      console.error('Close shift error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
 
 // New export endpoint
 router.get('/sales/export', authenticatePharmacy, authorizeRoles('MANAGER'), async (req, res) => {

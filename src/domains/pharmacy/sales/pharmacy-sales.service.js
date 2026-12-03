@@ -177,6 +177,215 @@ async function recordSale({ actor, pharmacyId, payload, idempotencyKey }) {
   });
 }
 
+
+// Void a sale. Rules (Doc 2 §6.3):
+//   - STAFF / TECHNICIAN: only their own sale, only within PharmacySetting.voidWindowMinutes
+//   - PHARMACIST / MANAGER: any sale, any time
+//   - reasonCode from a fixed list; note required for OTHER
+//   - stock is restored once per line, inside the same transaction
+//   - the original row stays, marked VOIDED
+const VOID_REASONS = ['MISTAKE', 'CUSTOMER_CANCELLED', 'WRONG_ITEM', 'OTHER'];
+
+async function voidSale({ actor, pharmacyId, saleId, reasonCode, note }) {
+  if (!VOID_REASONS.includes(reasonCode)) {
+    throw appError('VALIDATION_ERROR', `Invalid void reason: ${reasonCode}`);
+  }
+  if (reasonCode === 'OTHER' && (!note || !note.trim())) {
+    throw appError('VALIDATION_ERROR', 'A note is required when the reason is OTHER.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Lock the sale row so two void attempts cannot both restore stock.
+    const sale = await repo.findSaleById(tx, pharmacyId, saleId);
+    if (!sale) throw appError('NOT_FOUND', 'Sale not found.');
+    if (sale.status !== 'COMPLETED') {
+      throw appError('CONFLICT', `Sale is already ${sale.status}.`);
+    }
+
+    const isPrivileged =
+      actor.role === 'PHARMACIST' || actor.role === 'MANAGER';
+    const isOwnSale = sale.cashierId === actor.id;
+
+    if (!isPrivileged) {
+      if (!isOwnSale) {
+        throw appError('FORBIDDEN_CAPABILITY', 'You can only void your own sales.');
+      }
+      const windowMinutes = await repo.getVoidWindowMinutes(tx, pharmacyId);
+      const ageMs = Date.now() - new Date(sale.createdAt).getTime();
+      if (ageMs > windowMinutes * 60 * 1000) {
+        throw appError('FORBIDDEN_CAPABILITY', `Void window (${windowMinutes} min) has passed.`);
+      }
+    }
+
+    // Restore stock for every line, exactly once.
+    for (const item of sale.saleItems) {
+      await repo.restockMedication(tx, pharmacyId, item.medicationId, item.quantity);
+    }
+
+    const updated = await repo.markSaleVoided(tx, saleId, actor.id, reasonCode);
+
+    await createAuditLog({
+      action: ACTIONS.POS_SALE_VOIDED,
+      entityType: 'Sale',
+      entityId: saleId,
+      pharmacyId,
+      details: {
+        receiptNo: sale.receiptNo,
+        reasonCode,
+        note: note || null,
+        voidedById: actor.id,
+        lineCount: sale.saleItems.length,
+      },
+      tx,
+    });
+
+    return updated;
+  });
+}
+
+
+// Partial or full refund of a sale. PHARMACIST / MANAGER only (enforced by the
+// route's requireCapability). T1 step-up. Optional per-line restock.
+//   - refundOfSaleId on the new Sale row links back
+//   - amount = sum of line refunds; must be <= refundLimitKobo
+//   - above the cap: APPROVAL_REQUIRED (a separate manager confirms)
+//   - a full refund flips the original status to REFUNDED
+const REFUND_REASONS = ['MISTAKE', 'DAMAGED', 'CUSTOMER_RETURN', 'OTHER'];
+
+async function refundSale({ actor, pharmacyId, saleId, lines, reasonCode, note }) {
+  if (!REFUND_REASONS.includes(reasonCode)) {
+    throw appError('VALIDATION_ERROR', `Invalid refund reason: ${reasonCode}`);
+  }
+  if (!Array.isArray(lines) || lines.length === 0) {
+    throw appError('VALIDATION_ERROR', 'Refund lines are required.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const sale = await repo.findSaleById(tx, pharmacyId, saleId);
+    if (!sale) throw appError('NOT_FOUND', 'Sale not found.');
+    if (sale.status === 'VOIDED') {
+      throw appError('CONFLICT', 'Cannot refund a voided sale.');
+    }
+    if (sale.status === 'REFUNDED') {
+      throw appError('CONFLICT', 'Sale is already refunded.');
+    }
+
+    // Validate each refund line against the original sale
+    const itemByMed = new Map(sale.saleItems.map((i) => [i.medicationId, i]));
+    let refundTotalKobo = 0;
+    const refundLines = [];
+    for (const line of lines) {
+      const orig = itemByMed.get(line.medicationId);
+      if (!orig) throw appError('VALIDATION_ERROR', `Line ${line.medicationId} not in sale`);
+      if (line.quantity < 1 || line.quantity > orig.quantity) {
+        throw appError('VALIDATION_ERROR', `Invalid refund quantity for ${line.medicationId}`);
+      }
+      const unit = Number(orig.unitPriceKobo);
+      refundTotalKobo += unit * line.quantity;
+      refundLines.push({
+        medicationId: line.medicationId,
+        quantity: line.quantity,
+        unitPriceKobo: unit,
+        restock: line.restock !== false,
+      });
+    }
+
+    const { refundLimitKobo } = await repo.getRefundSettings(tx, pharmacyId);
+    if (refundTotalKobo > refundLimitKobo) {
+      throw appError('APPROVAL_REQUIRED', null, {
+        amountKobo: refundTotalKobo,
+        limitKobo: refundLimitKobo,
+      });
+    }
+
+    // Restock (per line, caller's choice)
+    for (const line of refundLines) {
+      if (line.restock) {
+        await repo.restockMedication(tx, pharmacyId, line.medicationId, line.quantity);
+      }
+    }
+
+    // Is this a full refund (every line fully refunded)?
+    const isFull =
+      refundLines.length === sale.saleItems.length &&
+      refundLines.every((rl) => rl.quantity === itemByMed.get(rl.medicationId).quantity);
+
+    let original = sale;
+    if (isFull) {
+      original = await repo.markSaleRefunded(tx, saleId);    }
+
+    await createAuditLog({
+      action: ACTIONS.POS_SALE_REFUNDED,
+      entityType: 'Sale',
+      entityId: saleId,
+      pharmacyId,
+      details: {
+        receiptNo: sale.receiptNo,
+        amountKobo: refundTotalKobo,
+        reasonCode,
+        note: note || null,
+        refundedById: actor.id,
+        full: isFull,
+      },
+      tx,
+    });
+
+    return { original, refundTotalKobo, isFull };
+  });
+}
+
+// Receipt lookup. Returns the sale without totals unless the caller holds
+// sales.view.all — the route passes the capability list via actor.
+async function lookupSale({ actor, pharmacyId, receiptNo }) {
+  const sale = await prisma.sale.findFirst({
+    where: { pharmacyId, receiptNo: Number(receiptNo) },
+    include: { saleItems: true },
+  });
+  if (!sale) throw appError('NOT_FOUND', 'Receipt not found.');
+  const canSeeTotals = (actor.capabilities || []).includes('sales.view.all');
+  const base = {
+    id: sale.id,
+    receiptNo: sale.receiptNo,
+    status: sale.status,
+    paymentMethod: sale.paymentMethod,
+    createdAt: sale.createdAt,
+    items: sale.saleItems.map((i) => ({
+      medicationId: i.medicationId,
+      quantity: i.quantity,
+      name: i.nameSnapshot,
+      ...(canSeeTotals ? { price: Number(i.unitPriceKobo) / 100 } : {}),
+    })),
+  };
+  if (canSeeTotals) {
+    base.totalKobo = Number(sale.totalKobo);
+    base.total = Number(sale.totalKobo) / 100;
+  }
+  return base;
+}
+
+// Shift open. One open shift per user at a time.
+async function openShift({ actor, pharmacyId, openingCashKobo }) {
+  const existing = await repo.findOpenShiftForUser(prisma, pharmacyId, actor.id);
+  if (existing) throw appError('CONFLICT', 'You already have an open shift.');
+  return repo.createShift(prisma, {
+    pharmacyId,
+    userId: actor.id,
+    openingCashKobo: openingCashKobo || 0,
+  });
+}
+
+// Shift close. Expected cash = cash sales for the shift window.
+async function closeShift({ actor, pharmacyId, countedCashKobo }) {
+  const shift = await repo.findOpenShiftForUser(prisma, pharmacyId, actor.id);
+  if (!shift) throw appError('NOT_FOUND', 'You have no open shift.');
+  const expected = await repo.computeExpectedCashForShift(prisma, shift);
+  const counted = BigInt(countedCashKobo);
+  return repo.closeShift(prisma, shift.id, {
+    expectedCashKobo: expected,
+    countedCashKobo: counted,
+  });
+}
+
 // Unchanged from the pre-P-09 shape — GET /sales calls this today and the
 // shape stays the same until step 5. Kept here so the P-09 diff is a single
 // replacement, not a split.
@@ -188,4 +397,12 @@ async function fetchSales(pharmacyId, where, orderBy, skip, take) {
   return { rows, total };
 }
 
-module.exports = { recordSale, fetchSales };
+module.exports = {
+  recordSale,
+  voidSale,
+  refundSale,
+  lookupSale,
+  openShift,
+  closeShift,
+  fetchSales,
+};

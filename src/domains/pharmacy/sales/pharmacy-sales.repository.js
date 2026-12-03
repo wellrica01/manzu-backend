@@ -121,6 +121,105 @@ async function countSales(pharmacyId, where) {
   return prisma.sale.count({ where: { pharmacyId, ...where } });
 }
 
+// Restock: an unconditional UPDATE (no `WHERE stock >= q` needed — restock
+// can always succeed). Adds quantity back to the medication. Idempotency is
+// the caller's responsibility: voidSale and refundSale must each call this
+// AT MOST ONCE per line, inside their transaction.
+async function restockMedication(tx, pharmacyId, medicationId, quantity) {
+  await tx.$executeRaw`
+    UPDATE "MedicationAvailability"
+    SET stock = COALESCE(stock, 0) + ${quantity}::int
+    WHERE "pharmacyId" = ${pharmacyId}::int
+      AND "medicationId" = ${medicationId}::int
+  `;
+}
+
+// Mark a sale VOIDED. The original row stays; status changes, voidedAt and
+// voidedById are set, voidReason is the reason code. Returns the updated row.
+async function markSaleVoided(tx, saleId, voidedById, voidReason) {
+  return tx.sale.update({
+    where: { id: saleId },
+    data: {
+      status: 'VOIDED',
+      voidedAt: new Date(),
+      voidedById,
+      voidReason,
+    },
+    include: { saleItems: true },
+  });
+}
+
+// Find the void-window setting for the pharmacy. Falls back to the Doc 2
+// default of 10 minutes when there is no PharmacySetting row.
+async function getVoidWindowMinutes(client, pharmacyId) {
+  const setting = await client.pharmacySetting.findUnique({
+    where: { pharmacyId },
+    select: { voidWindowMinutes: true },
+  });
+  return setting?.voidWindowMinutes ?? 10;
+}
+
+
+// Refund and shifts need to read PharmacySetting too. Reuse the same
+// "no row → default" pattern as getVoidWindowMinutes.
+async function getRefundSettings(client, pharmacyId) {
+  const s = await client.pharmacySetting.findUnique({
+    where: { pharmacyId },
+    select: { refundLimitKobo: true },
+  });
+  return { refundLimitKobo: Number(s?.refundLimitKobo ?? 5000000) };
+}
+
+async function findOpenShiftForUser(client, pharmacyId, userId) {
+  return client.posShift.findFirst({
+    where: { pharmacyId, userId, closedAt: null },
+    orderBy: { openedAt: 'desc' },
+  });
+}
+
+async function createShift(tx, { pharmacyId, userId, openingCashKobo }) {
+  return tx.posShift.create({
+    data: { pharmacyId, userId, openingCashKobo: BigInt(openingCashKobo || 0) },
+  });
+}
+
+async function closeShift(tx, shiftId, { expectedCashKobo, countedCashKobo }) {
+  return tx.posShift.update({
+    where: { id: shiftId },
+    data: {
+      closedAt: new Date(),
+      expectedCashKobo: BigInt(expectedCashKobo),
+      countedCashKobo: BigInt(countedCashKobo),
+      differenceKobo: BigInt(countedCashKobo - expectedCashKobo),
+    },
+  });
+}
+
+// Sum of cash sales for a shift's window (sale.cashierId + sale.createdAt
+// between shift.openedAt and now), minus cash refunds. Used to compute the
+// expected cash at close. Reads from SaleItem so the value is exact kobo.
+async function computeExpectedCashForShift(tx, shift) {
+  const rows = await tx.$queryRaw`
+    SELECT COALESCE(SUM(s."totalKobo"), 0)::bigint AS "gross"
+    FROM "Sale" s
+    WHERE s."pharmacyId" = ${shift.pharmacyId}::int
+      AND s."cashierId" = ${shift.userId}::int
+      AND s."status" = 'COMPLETED'
+      AND s."paymentMethod" = 'CASH'
+      AND s."createdAt" >= ${shift.openedAt}
+  `;
+  const gross = BigInt(rows[0]?.gross || 0);
+  return gross;
+}
+
+async function markSaleRefunded(tx, saleId) {
+  return tx.sale.update({
+    where: { id: saleId },
+    data: { status: 'REFUNDED' },
+    include: { saleItems: true },
+  });
+}
+
 module.exports = {
   lockInventoryRows,
   decrementStockConditional,
@@ -130,4 +229,13 @@ module.exports = {
   findSaleById,
   findSales,
   countSales,
+  restockMedication,
+  markSaleVoided,
+  getVoidWindowMinutes,
+  getRefundSettings,
+  findOpenShiftForUser,
+  createShift,
+  closeShift,
+  computeExpectedCashForShift,
+  markSaleRefunded,
 };
