@@ -58,6 +58,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@babel/preset-env": "^7.29.17",
     "eslint": "^9.36.0",
     "jest": "^29.7.0",
     "nodemon": "^3.1.10",
@@ -66,9 +67,7 @@
   },
   "jest": {
     "testEnvironment": "node",
-    "coveragePathIgnorePatterns": [
-      "/node_modules/"
-    ],
+    "coveragePathIgnorePatterns": ["/node_modules/"],
     "testMatch": [
       "**/__tests__/**/*.test.js",
       "**/?(*.)+(spec|test).js"
@@ -76,8 +75,17 @@
     "testTimeout": 30000,
     "clearMocks": true,
     "restoreMocks": true,
-    "setupFilesAfterEnv": [
-      "<rootDir>/tests/setup.js"
-    ]
+    "moduleNameMapper": {
+      "^dedent$": "<rootDir>/tests/__mocks__/dedent.js",
+      "^dedent/(.*)$": "<rootDir>/tests/__mocks__/dedent.js",
+      "^isomorphic-dompurify$": "<rootDir>/tests/__mocks__/isomorphic-dompurify.js",
+      "^@sentry/node$": "<rootDir>/tests/__mocks__/@sentry/node.js",
+      "^sharp$": "<rootDir>/tests/__mocks__/sharp.js",
+      "^file-type$": "<rootDir>/tests/__mocks__/file-type.js"
+    },
+    "transform": {
+      "^.+\\.[jt]sx?$": ["babel-jest", { "rootMode": "upward" }]
+    },
+    "setupFilesAfterEnv": ["<rootDir>/tests/setup.js"]
   }
 }

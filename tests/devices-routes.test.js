@@ -31,7 +31,7 @@ jest.mock('../src/utils/audit-logger', () => ({ createAuditLog: mockAudit }));
 // loadAndCheck uses tx.$queryRaw; the mock Tx must expose it.
 const mockTx = {
   userDevice: { update: jest.fn(), findUnique: jest.fn() },
-  pharmacyUser: { findUnique: jest.fn() },
+  pharmacyUser: { findUnique: jest.fn(), findMany: jest.fn() },   // ← add findMany
   $queryRaw: jest.fn(),
 };
 jest.mock('../src/core/database/prisma', () => ({
