@@ -24,6 +24,7 @@ jest.mock('../src/middleware/auth', () => ({
 
 jest.mock('../src/core/authz/require-capability', () => ({
   requireCapability: () => (_req, _res, next) => next(),
+  requireAnyCapability: () => (_req, _res, next) => next(),
 }));
 jest.mock('../src/core/authz/require-stepup', () => ({
   requireStepUp: () => (_req, _res, next) => next(),

@@ -19,7 +19,9 @@ jest.mock('../src/middleware/auth', () => ({
   authorizeRoles: () => (_req, _res, next) => next(),
 }));
 jest.mock('../src/core/authz/require-capability', () => ({
-  requireCapability: () => (_req, _res, next) => next(), modeFor: () => 'enforce',
+  requireCapability: () => (_req, _res, next) => next(),
+  requireAnyCapability: () => (_req, _res, next) => next(),
+  modeFor: () => 'enforce',
 }));
 jest.mock('../src/core/authz/require-stepup', () => ({ requireStepUp: () => (_req, _res, next) => next() }));
 jest.mock('../src/core/database/prisma', () => ({ $transaction: (fn) => fn({}) }));

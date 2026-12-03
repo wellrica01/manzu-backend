@@ -112,4 +112,62 @@ function requireCapability(capability, opts) {
   return middleware;
 }
 
-module.exports = { requireCapability, actorFromRequest, modeFor };
+// requireAnyCapability(capabilities, opts) - passes if the actor holds ANY
+// one of the listed capabilities. Used where a route is open to managers
+// (activity.view) OR to the actor's own data (self.activity), per Doc 2 §7.1.
+//
+// Modes and shadow behaviour match requireCapability exactly; the only
+// difference is the predicate.
+function requireAnyCapability(capabilities, opts) {
+  if (!Array.isArray(capabilities) || capabilities.length === 0) {
+    throw new TypeError('requireAnyCapability(capabilities, opts): capabilities must be a non-empty array');
+  }
+  const options = opts || {};
+  const tier = options.tier || 'T0';
+  const rate = options.rate || 'read';
+  const resourceOf = typeof options.resource === 'function' ? options.resource : null;
+
+  const middleware = async function requireAnyCapabilityMiddleware(req, res, next) {
+    // mode is per-capability; a request is in "off" only if EVERY cap is off
+    const modes = capabilities.map((c) => modeFor(c));
+    if (modes.every((m) => m === 'off')) return next();
+
+    const actor = actorFromRequest(req);
+    const resource = resourceOf ? resourceOf(req) : undefined;
+    const allowed = actor
+      ? capabilities.some((c) => can(actor, c, resource))
+      : false;
+
+    if (allowed) return next();
+
+    // Deny: record the first capability that would have granted access in
+    // enforce mode (the others are equivalent for the event).
+    const enforceCaps = capabilities.filter((c, i) => modes[i] === 'enforce');
+    for (const capability of (enforceCaps.length > 0 ? enforceCaps : capabilities)) {
+      try {
+        await security.record(require('../database/prisma'), {
+          action: 'security.capability.denied',
+          entityType: 'Capability',
+          entityId: capability,
+          severity: 'warning',
+          after: { capability, mode: modeFor(capability) },
+        });
+      } catch (_) { /* defensive only */ }
+    }
+
+    if (enforceCaps.length === 0) return next(); // all in log mode: shadow-through
+
+    return sendError(res, 403, 'FORBIDDEN_CAPABILITY', undefined, { capabilities });
+  };
+
+  middleware.policy = Object.freeze({
+    type: 'any-capability',
+    capabilities: [...capabilities],
+    tier,
+    rate,
+    resource: resourceOf ? 'function' : null,
+  });
+  return middleware;
+}
+
+module.exports = { requireCapability, requireAnyCapability, actorFromRequest, modeFor };

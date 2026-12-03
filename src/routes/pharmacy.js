@@ -23,6 +23,7 @@ const { requireStepUp } = require('../core/authz/require-stepup');
 const { shape } = require('../core/authz/shapers/dashboard');
 const { sendError } = require('../core/errors/send-error');
 const { checkCapability } = require('../core/authz/check-capability');
+const activityRouter = require('./pharmacy-activity');
 
 const router = express.Router();
 const supabase = require('../utils/supabaseClient')
@@ -1562,5 +1563,8 @@ router.patch('/settings', authenticatePharmacy, authorizeRoles('MANAGER'), requi
     res.status(status).json({ error: error.code || 'SERVER_ERROR', message: status >= 500 ? 'Internal server error' : error.message, requestId: req.requestId });
   }
 });
+
+// P-11: activity feed, drill-down, security overview, report-a-problem.
+router.use('/activity', activityRouter);
 
 module.exports = router;

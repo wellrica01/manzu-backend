@@ -45,6 +45,7 @@ jest.mock('../src/middleware/auth', () => ({
 }));
 jest.mock('../src/core/authz/require-capability', () => ({
   requireCapability: () => (_req, _res, next) => next(),
+  requireAnyCapability: () => (_req, _res, next) => next(),
 }));
 
 const express = require('express');

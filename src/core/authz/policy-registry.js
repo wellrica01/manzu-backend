@@ -68,23 +68,20 @@ function firstStringArg(rest, fnName) {
 // Derive the policy tag from a route's chain. See file header for the rules.
 function derivePolicy(chainNames, rest) {
   const hasCapability = chainNames.includes('requireCapability');
+  const hasAny = chainNames.includes('requireAnyCapability');
   const hasPublic = chainNames.includes('publicRoute');
-  // requireStepUp alone does not satisfy the route-policy test's predicate;
-  // see require-stepup.js header. Only requireCapability/publicRoute count.
-  if (!hasCapability && !hasPublic) return null;
+  if (!hasCapability && !hasAny && !hasPublic) return null;
 
   if (hasPublic) {
-    return {
-      type: 'public',
-      reason: firstStringArg(rest, 'publicRoute') || null,
-    };
+    return { type: 'public', reason: firstStringArg(rest, 'publicRoute') || null };
   }
 
-  // hasCapability. We cannot reliably parse the options object from source
-  // text, so tier and rate are best-effort: if the source contains them as
-  // simple string-literal arguments we copy them; otherwise null. The route
-  // is declared either way; richer fields are enforced once P-01 decorates
-  // the routes and the shape can be tested directly.
+  if (hasAny) {
+    // The array literal isn't parsed from source; the runtime .policy carries
+    // the real list. For the CI test, presence is the contract.
+    return { type: 'any-capability', capabilities: null, tier: null, rate: null };
+  }
+
   return {
     type: 'capability',
     capability: firstStringArg(rest, 'requireCapability') || null,
@@ -134,6 +131,7 @@ const MOUNTS = [
   { prefix: '/api/med-confirmation', file: 'confirmation.js' },
   { prefix: '/api/med-track',      file: 'track.js' },
   { prefix: '/api/pharmacy',       file: 'pharmacy.js' },
+  { prefix: '/api/pharmacy',       file: 'pharmacy-activity.js' },
   { prefix: '/api/auth',           file: 'session.js' },
   { prefix: '/api/auth',           file: 'auth.js' },
   { prefix: '/api/admin',          file: 'admin.js' },
