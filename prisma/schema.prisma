@@ -852,6 +852,7 @@ model PharmacySetting {
   refundLimitKobo       BigInt   @default(5000000)
   bankHoldHours         Int      @default(48)
   dailyDigest           Boolean  @default(true)
+  lastDigestOn DateTime? @map("lastDigestOn") @db.Date
   updatedAt             DateTime @default(now()) @db.Timestamp(3)
   updatedById           Int?
   Pharmacy              Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)

@@ -78,6 +78,7 @@ const CAPABILITIES = Object.freeze([
   'team.suspend',
   'team.pin.reset',
   'settings.edit',
+  'team.unlock',
 
   // Operating hours
   'hours.view',
@@ -90,6 +91,13 @@ const CAPABILITIES = Object.freeze([
   // Self
   'self.prefs',
   'self.pin.change',
+
+  // Activity feed and security overview (P-11)
+  'activity.view',
+  'activity.export',
+  'self.activity',
+  'self.report',
+  
 ]);
 
 const ROLE_CAPABILITIES = Object.freeze({
@@ -105,9 +113,11 @@ const ROLE_CAPABILITIES = Object.freeze({
     'hours.view',
     'self.prefs',
     'self.pin.change',
+    'self.activity', 
+    'self.report',
   ])),
   [ROLES.TECHNICIAN]: Object.freeze(new Set([
-    // STAFF
+    // TECHNICIAN
     'dashboard.view',
     'orders.view',
     'inventory.view',
@@ -119,13 +129,14 @@ const ROLE_CAPABILITIES = Object.freeze({
     'hours.view',
     'self.prefs',
     'self.pin.change',
-    // + receiving and counting stock (D-2 pending)
     'inventory.edit',
     'inventory.stock.adjust',
     'inventory.receive',
+    'self.activity', 
+    'self.report',
   ])),
   [ROLES.PHARMACIST]: Object.freeze(new Set([
-    // TECHNICIAN
+    // PHARMACIST
     'dashboard.view',
     'orders.view',
     'inventory.view',
@@ -144,6 +155,8 @@ const ROLE_CAPABILITIES = Object.freeze({
     'inventory.delete',
     'prescription.view',
     'prescription.verify',
+    'self.activity', 
+    'self.report',
   ])),
   [ROLES.MANAGER]: Object.freeze(new Set([
     // Full pharmacy set
@@ -188,6 +201,11 @@ const ROLE_CAPABILITIES = Object.freeze({
     'self.prefs',
     'self.pin.change',
     'hours.edit',
+    'self.activity', 
+    'self.report', 
+    'activity.view', 
+    'activity.export', 
+    'team.unlock',
   ])),
 });
 
