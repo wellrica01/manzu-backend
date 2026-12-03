@@ -62,12 +62,15 @@
     "eslint": "^9.36.0",
     "jest": "^29.7.0",
     "nodemon": "^3.1.10",
+    "pg": "^8.23.1",
     "prisma": "^6.11.1",
     "supertest": "^7.0.0"
   },
   "jest": {
     "testEnvironment": "node",
-    "coveragePathIgnorePatterns": ["/node_modules/"],
+    "coveragePathIgnorePatterns": [
+      "/node_modules/"
+    ],
     "testMatch": [
       "**/__tests__/**/*.test.js",
       "**/?(*.)+(spec|test).js"
@@ -84,8 +87,15 @@
       "^file-type$": "<rootDir>/tests/__mocks__/file-type.js"
     },
     "transform": {
-      "^.+\\.[jt]sx?$": ["babel-jest", { "rootMode": "upward" }]
+      "^.+\\.[jt]sx?$": [
+        "babel-jest",
+        {
+          "rootMode": "upward"
+        }
+      ]
     },
-    "setupFilesAfterEnv": ["<rootDir>/tests/setup.js"]
+    "setupFilesAfterEnv": [
+      "<rootDir>/tests/setup.js"
+    ]
   }
 }

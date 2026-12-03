@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+// scripts/test-sale-concurrency.js
+// P-09 step 6b: prove row locking on MedicationAvailability.
+// Runs outside Jest, against a disposable Postgres only. Plain pg.
+// Refuses to run unless CONCURRENCY_DB_URL and CONFIRM_DISPOSABLE=1 are set.
+
+const { Client } = require("pg");
+
+const DB_URL = process.env.CONCURRENCY_DB_URL;
+const CONFIRM = process.env.CONFIRM_DISPOSABLE === "1";
+
+if (!DB_URL) {
+  console.error("CONCURRENCY_DB_URL is not set. Point it at a DISPOSABLE database.");
+  process.exit(2);
+}
+if (!CONFIRM) {
+  console.error("CONFIRM_DISPOSABLE=1 is required to confirm the DB is disposable.");
+  process.exit(2);
+}
+if (/supabase\.co/i.test(DB_URL)) {
+  console.error("Refusing to run against Supabase. Use a local disposable Postgres.");
+  process.exit(2);
+}
+
+const CONCURRENCY = 10;
+
+async function main() {
+  const client = new Client({ connectionString: DB_URL });
+  await client.connect();
+  try {
+    const pharmacy = await client.query(
+      `INSERT INTO "Pharmacy" ("name", "email", "phone", "address", "pharmacyType", "isActive", "createdAt", "updatedAt")
+       VALUES ('concurrency-test', 'concurrency@test.invalid', '0000000000', 'test', 'RETAIL', true, now(), now())
+       RETURNING id`
+    );
+    const pharmacyId = pharmacy.rows[0].id;
+
+    const medication = await client.query(
+      `INSERT INTO "Medication" ("name", "genericName", "brandName", "prescriptionRequired", "createdAt", "updatedAt")
+       VALUES ('ConcurrencyTest', 'test', 'test', false, now(), now())
+       RETURNING id`
+    );
+    const medicationId = medication.rows[0].id;
+
+    await client.query(
+      `INSERT INTO "MedicationAvailability" ("medicationId", "pharmacyId", "stock", "price")
+       VALUES ($1, $2, 1, 10.00)`,
+      [medicationId, pharmacyId]
+    );
+
+    const results = await Promise.all(
+      Array.from({ length: CONCURRENCY }).map(async () => {
+        const c = new Client({ connectionString: DB_URL });
+        await c.connect();
+        try {
+          await c.query("BEGIN");
+          const r = await c.query(
+            `UPDATE "MedicationAvailability"
+             SET stock = stock - 1
+             WHERE "pharmacyId" = $1 AND "medicationId" = $2
+               AND stock IS NOT NULL AND stock >= 1`,
+            [pharmacyId, medicationId]
+          );
+          if (r.rowCount === 1) {
+            await c.query("COMMIT");
+            return { won: true };
+          } else {
+            await c.query("ROLLBACK");
+            return { won: false };
+          }
+        } catch (err) {
+          try { await c.query("ROLLBACK"); } catch (_) {}
+          return { won: false, error: err.message };
+        } finally {
+          await c.end();
+        }
+      })
+    );
+
+    const winners = results.filter((r) => r.won).length;
+    const finalStock = await client.query(
+      `SELECT stock FROM "MedicationAvailability" WHERE "pharmacyId" = $1 AND "medicationId" = $2`,
+      [pharmacyId, medicationId]
+    );
+    const stock = finalStock.rows[0].stock;
+
+    console.log(`workers=${CONCURRENCY} winners=${winners} finalStock=${stock}`);
+
+    await client.query(`DELETE FROM "MedicationAvailability" WHERE "pharmacyId" = $1 AND "medicationId" = $2`, [pharmacyId, medicationId]);
+    await client.query(`DELETE FROM "Medication" WHERE id = $1`, [medicationId]);
+    await client.query(`DELETE FROM "Pharmacy" WHERE id = $1`, [pharmacyId]);
+
+    if (winners === 1 && stock === 0) {
+      console.log("PASS: exactly one winner, stock = 0");
+      process.exit(0);
+    } else {
+      console.error(`FAIL: winners=${winners}, stock=${stock} (expected 1 and 0)`);
+      process.exit(1);
+    }
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((err) => {
+  console.error("FATAL:", err);
+  process.exit(1);
+});
