@@ -138,6 +138,28 @@ const ACTION_META = {
   // Alert delivery failures (P-11 digest cron)
   ALERT_DELIVERY_FAILED: { sev: 'warning', s: (a) => `Alert delivery failed · ${fmtShort(a.channel)}${a.failedFor ? ` · ${a.failedFor}` : ''}` },
 
+// Contact reveal (Doc 2 §3.3, P-D3) — logged, rate-limited.
+  ORDER_CONTACT_REVEALED: { sev: 'info', s: (a) => `Contact revealed${a.orderId ? ` · order #${a.orderId}` : ''}${a.field ? ` · ${a.field}` : ''}` },
+
+  // Detection findings (P-12). Values are security.detection.*, so
+  // categoryOf() routes them to the Security filter.
+  DETECTION_BRUTE_FORCE:         { sev: 'warning',  s: (a) => `Brute force · ${a.count ?? '?'} failed sign-ins` },
+  DETECTION_CREDENTIAL_STUFFING: { sev: 'critical', s: (a) => `Credential stuffing · ${a.accounts ?? '?'} accounts from one IP` },
+  DETECTION_NEW_DEVICE:          { sev: 'info',     s: (a) => `New device${a.deviceId ? ` · ${fmtShort(a.deviceId)}` : ''}` },
+  DETECTION_REFRESH_REUSE:       { sev: 'critical', s: () => 'Refresh token reused' },
+  DETECTION_OFF_HOURS:           { sev: 'info',     s: (a) => a.blocked ? 'Off-hours action blocked' : 'Off-hours action' },
+  DETECTION_VOID_DISCOUNT_ABUSE: { sev: 'warning',  s: (a) => `Void/discount abuse${a.voids != null ? ` · ${a.voids} voids` : ''}${a.voidRate != null ? ` · ${(a.voidRate * 100).toFixed(1)}%` : ''}` },
+  DETECTION_STOCK_SHRINKAGE:     { sev: 'warning',  s: (a) => `Stock shrinkage${a.delta != null ? ` · ${a.delta} units` : ''}${a.units != null ? ` · ${a.units} units` : ''}` },
+  DETECTION_PRICE_MANIPULATION:  { sev: 'warning',  s: (a) => `Price manipulation${a.pct != null ? ` · ${Number(a.pct).toFixed(1)}%` : ''}` },
+  DETECTION_BULK_CANCELLATION:   { sev: 'warning',  s: (a) => `Bulk cancellation · ${a.count ?? '?'} orders` },
+  DETECTION_PRIVILEGE_PROBING:   { sev: 'warning',  s: (a) => `Privilege probing · ${a.count ?? '?'} denied checks${a.revoke ? ' · session revoked' : ''}` },
+  DETECTION_SALE_INTEGRITY:      { sev: 'warning',  s: () => 'Sale total mismatch blocked' },
+  DETECTION_MONEY_SENSITIVE:     { sev: 'warning',  s: (a) => `Money-sensitive action · ${fmtShort(a.action)}` },
+  DETECTION_DORMANT_WAKEUP:      { sev: 'info',     s: (a) => `Dormant account woke · ${a.inactiveDays ?? '?'} days` },
+  DETECTION_PAYOUT_RISK:         { sev: 'critical', s: (a) => a.bankChangeInReview ? 'Payout risk · bank change in REVIEW' : 'Payout risk · bank change pending' },
+  DETECTION_CONTACT_HARVESTING:  { sev: 'warning',  s: (a) => `Contact harvesting · ${a.count ?? '?'} reveals/hour` },
+
+
   // Step-up
   STEP_UP_GRANTED: { sev: 'info',    s: (a) => `Step-up granted · ${fmtShort(a.scope)} · ${fmtShort(a.tier)}` },
   STEP_UP_DENIED:  { sev: 'warning', s: (a) => `Step-up denied · ${fmtShort(a.scope)}${a.reason ? ` · ${a.reason}` : ''}` },

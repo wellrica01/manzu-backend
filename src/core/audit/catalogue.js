@@ -117,6 +117,31 @@ const ACTIONS = {
   // New: security events (kind = 'security')
   RATE_LIMITED: 'security.rate_limited',
   SUSPICIOUS_TOKEN_REUSE: 'security.refresh_token.reused',
+
+  // New: staff report-a-problem (P-11)
+  SECURITY_REPORTED: 'security.reported',
+
+  // New: contact reveal (Doc 2 §3.3, P-D3). Logged, rate-limited.
+  ORDER_CONTACT_REVEALED: 'order.contact.revealed',
+
+  // New: detection findings (P-12). Values carry the 'security.' prefix so
+  // categoryOf() routes them to the Security filter without touching
+  // CATEGORY_PREFIXES in pharmacy-activity.service.js.
+  DETECTION_BRUTE_FORCE:          'security.detection.brute_force',
+  DETECTION_CREDENTIAL_STUFFING:  'security.detection.credential_stuffing',
+  DETECTION_NEW_DEVICE:           'security.detection.new_device',
+  DETECTION_REFRESH_REUSE:        'security.detection.refresh_reuse',
+  DETECTION_OFF_HOURS:            'security.detection.off_hours',
+  DETECTION_VOID_DISCOUNT_ABUSE:  'security.detection.void_discount_abuse',
+  DETECTION_STOCK_SHRINKAGE:      'security.detection.stock_shrinkage',
+  DETECTION_PRICE_MANIPULATION:   'security.detection.price_manipulation',
+  DETECTION_BULK_CANCELLATION:    'security.detection.bulk_cancellation',
+  DETECTION_PRIVILEGE_PROBING:    'security.detection.privilege_probing',
+  DETECTION_SALE_INTEGRITY:       'security.detection.sale_integrity',
+  DETECTION_MONEY_SENSITIVE:      'security.detection.money_sensitive',
+  DETECTION_DORMANT_WAKEUP:       'security.detection.dormant_wakeup',
+  DETECTION_PAYOUT_RISK:          'security.detection.payout_risk',
+  DETECTION_CONTACT_HARVESTING:   'security.detection.contact_harvesting',
 };
 
 // Allow-list per action. Fields listed here are copied into before/after.
@@ -241,6 +266,30 @@ const REDACT = {
   // Security events.
   RATE_LIMITED:            { after: ['class', 'key_hash'] },
   SUSPICIOUS_TOKEN_REUSE:  { after: ['familyIdHash'] },
+
+  SECURITY_REPORTED: { after: ['targetEventId', 'note'] },
+
+  // Contact reveal: which order, never the number or the body.
+  ORDER_CONTACT_REVEALED: { after: ['orderId', 'field'] },
+
+  // Detection findings: the rule id and a short summary. Detail is a small
+  // flat object of counts — no PII, no tokens, no account numbers. The
+  // redact.js blacklist still applies on top.
+  DETECTION_BRUTE_FORCE:          { after: ['ruleId', 'count', 'level'] },
+  DETECTION_CREDENTIAL_STUFFING:  { after: ['ruleId', 'accounts'] },
+  DETECTION_NEW_DEVICE:           { after: ['ruleId', 'deviceId'] },
+  DETECTION_REFRESH_REUSE:        { after: ['ruleId'] },
+  DETECTION_OFF_HOURS:            { after: ['ruleId', 'blocked'] },
+  DETECTION_VOID_DISCOUNT_ABUSE:  { after: ['ruleId', 'voidRate', 'voids', 'sample', 'worst'] },
+  DETECTION_STOCK_SHRINKAGE:      { after: ['ruleId', 'delta', 'threshold', 'userId', 'units'] },
+  DETECTION_PRICE_MANIPULATION:   { after: ['ruleId', 'medicationId', 'pct'] },
+  DETECTION_BULK_CANCELLATION:    { after: ['ruleId', 'count'] },
+  DETECTION_PRIVILEGE_PROBING:    { after: ['ruleId', 'count', 'level', 'revoke'] },
+  DETECTION_SALE_INTEGRITY:       { after: ['ruleId', 'medicationCount'] },
+  DETECTION_MONEY_SENSITIVE:      { after: ['ruleId', 'action'] },
+  DETECTION_DORMANT_WAKEUP:       { after: ['ruleId', 'inactiveDays'] },
+  DETECTION_PAYOUT_RISK:          { after: ['ruleId', 'bankChangeInReview'] },
+  DETECTION_CONTACT_HARVESTING:   { after: ['ruleId', 'count'] },
 };
 
 // Actions that must be recorded in the SAME transaction as the change
