@@ -55,13 +55,15 @@ async function unregisterToken({ userId, pharmacyId, token }) {
 // Sender
 // ---------------------------------------------------------------------------
 
-async function sendToPharmacy(pharmacyId, { title, body, data }) {
-  const rows = await prisma.pushToken.findMany({
-    where: { pharmacyId },
-    select: { token: true },
-  });
-  const tokens = rows.map(r => r.token).filter(t => Expo.isExpoPushToken(t));
-  if (tokens.length === 0) return { sent: 0, pruned: 0 };
+// Shared chunk/send/prune loop. Both public senders below go through this,
+// so the two stay in lock-step as the Expo API evolves.
+//
+// Returns { sent, failed, pruned }:
+//   sent   — tickets the Expo API accepted (status: 'ok')
+//   failed — chunks that threw; the batch continued past them
+//   pruned — dead tokens removed (DeviceNotRegistered)
+async function deliver(tokens, { title, body, data }) {
+  if (tokens.length === 0) return { sent: 0, failed: 0, pruned: 0 };
 
   const messages = tokens.map(to => ({
     to,
@@ -75,6 +77,7 @@ async function sendToPharmacy(pharmacyId, { title, body, data }) {
 
   const dead = [];
   let sent = 0;
+  let failed = 0;
 
   for (const chunk of expo.chunkPushNotifications(messages)) {
     try {
@@ -89,6 +92,7 @@ async function sendToPharmacy(pharmacyId, { title, body, data }) {
         }
       });
     } catch (err) {
+      failed += 1;
       console.error('Push chunk failed:', safeMessage(err));
     }
   }
@@ -96,7 +100,37 @@ async function sendToPharmacy(pharmacyId, { title, body, data }) {
   if (dead.length > 0) {
     await prisma.pushToken.deleteMany({ where: { token: { in: dead } } });
   }
-  return { sent, pruned: dead.length };
+  return { sent, failed, pruned: dead.length };
+}
+
+async function tokensForPharmacy(pharmacyId) {
+  const rows = await prisma.pushToken.findMany({
+    where: { pharmacyId },
+    select: { token: true },
+  });
+  return rows.map(r => r.token).filter(t => Expo.isExpoPushToken(t));
+}
+
+async function tokensForUsers(userIds) {
+  const ids = [...new Set((userIds || []).map(Number).filter(Number.isInteger))];
+  if (ids.length === 0) return [];
+  const rows = await prisma.pushToken.findMany({
+    where: { userId: { in: ids } },
+    select: { token: true },
+  });
+  return rows.map(r => r.token).filter(t => Expo.isExpoPushToken(t));
+}
+
+async function sendToPharmacy(pharmacyId, { title, body, data }) {
+  return deliver(await tokensForPharmacy(pharmacyId), { title, body, data });
+}
+
+// Send to one or more users (by PharmacyUser.id). Used for manager-only
+// notifications (device approvals, team changes, security alerts). Returns
+// { sent, failed, pruned } — callers that care about delivery failure inspect
+// `failed` and `sent`; callers that don't can ignore the return.
+async function sendToUsers(userIds, { title, body, data }) {
+  return deliver(await tokensForUsers(userIds), { title, body, data });
 }
 
 // Claim an order for notification. Returns true only for the first caller.
@@ -166,6 +200,8 @@ async function notifyPaidOrdersByReferences(paymentReferences) {
 }
 
 module.exports = {
+  sendToUsers,
+  sendToPharmacy,
   registerToken,
   unregisterToken,
   notifyNewPaidOrders,

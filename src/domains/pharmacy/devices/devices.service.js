@@ -14,6 +14,7 @@
 const prisma = require('../../../core/database/prisma');
 const repo = require('../../auth/pharmacy/pharmacy-session.repository');
 const sessionService = require('../../auth/pharmacy/pharmacy-session.service');
+const pushService = require('../push/push.service');
 const { createAuditLog } = require('../../../utils/audit-logger');
 const { ACTIONS } = require('../../../core/audit/catalogue');
 const { HTTP_STATUS } = require('../../../config/constants');
@@ -82,7 +83,7 @@ async function listTeamDevices(pharmacyId) {
 }
 
 async function approveDevice({ pharmacyId, approverUserId, deviceRowId }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const row = await loadAndCheck(tx, pharmacyId, deviceRowId);
     await repo.approveDevice({ id: row.id, approvedById: approverUserId, tx });
     await createAuditLog({
@@ -92,8 +93,22 @@ async function approveDevice({ pharmacyId, approverUserId, deviceRowId }) {
       details: { deviceId: row.deviceId, approvedById: approverUserId, userId: row.actorId },
       tx,
     });
-    return { id: String(row.id), approved: true };
+    const managerIds = await activeManagerIdsForPharmacy(tx, pharmacyId);
+    return { row, managerIds };
   });
+
+  // After commit: notify managers. Push failure must not undo the approval.
+  await notifyManagersSafe({
+    managerIds: result.managerIds,
+    title: 'Device approved',
+    body: `A device was approved for team access.`,
+    data: { type: 'device.approved', deviceId: result.row.deviceId, userId: String(result.row.actorId) },
+    failedFor: 'device.approved',
+    actorId: approverUserId,
+    pharmacyId,
+  });
+
+  return { id: String(result.row.id), approved: true };
 }
 
 async function denyDevice({ pharmacyId, denierUserId, deviceRowId }) {
@@ -107,12 +122,30 @@ async function denyDevice({ pharmacyId, denierUserId, deviceRowId }) {
       details: { deviceId: row.deviceId, deniedById: denierUserId, userId: row.actorId },
       tx,
     });
-    return row;
+    const managerIds = await activeManagerIdsForPharmacy(tx, pharmacyId);
+    return { row, managerIds };
   });
-  // Deny must be effective even when the gate is off, so sign the user out
-  // everywhere. This is deliberately different from a self-service revoke.
-  await sessionService.revokeAllForUser(result.actorId);
-  return { id: String(result.id), denied: true };
+
+  // Deny is effective even when the gate is off: revoke sessions first,
+  // so the notification ("your device was denied") arrives after the access
+  // is already gone. If revokeAllForUser throws, we still want to tell managers.
+  try {
+    await sessionService.revokeAllForUser(result.row.actorId);
+  } catch (err) {
+    console.error('Deny revoke-all failed:', err && err.message);
+  }
+
+  await notifyManagersSafe({
+    managerIds: result.managerIds,
+    title: 'Device denied',
+    body: `A device was denied access. If this was you, sign in from an approved device.`,
+    data: { type: 'device.denied', deviceId: result.row.deviceId, userId: String(result.row.actorId) },
+    failedFor: 'device.denied',
+    actorId: denierUserId,
+    pharmacyId,
+  });
+
+  return { id: String(result.row.id), denied: true };
 }
 
 // Load a device and confirm its owning user belongs to this pharmacy.
@@ -129,6 +162,57 @@ async function loadAndCheck(tx, pharmacyId, deviceRowId) {
   const row = rows[0];
   if (!row) throw notFound();
   return row;
+}
+
+// Managers who should receive a device notification. ACTIVE only; soft-removed
+// users (removedAt != null) and suspended users excluded.
+async function activeManagerIdsForPharmacy(tx, pharmacyId) {
+  const rows = await tx.pharmacyUser.findMany({
+    where: {
+      pharmacyId,
+      role: 'MANAGER',
+      status: 'ACTIVE',
+      removedAt: null,
+    },
+    select: { id: true },
+  });
+  return rows.map(r => r.id);
+}
+
+// Best-effort post-commit push. Never throws. Writes alert.delivery.failed if
+// the send could not confirm at least one delivery. Not in FAIL_CLOSED — the
+// device state change already committed and must stand.
+async function notifyManagersSafe({ managerIds, title, body, data, failedFor, actorId, pharmacyId }) {
+  if (!managerIds || managerIds.length === 0) return;
+  let outcome = null;
+  let threw = null;
+  try {
+    outcome = await pushService.sendToUsers(managerIds, { title, body, data });
+  } catch (err) {
+    threw = err;
+  }
+
+  const failedToDeliver =
+    threw != null || !outcome || outcome.sent === 0;
+  if (!failedToDeliver) return;
+
+  try {
+    await createAuditLog({
+      action: ACTIONS.ALERT_DELIVERY_FAILED,
+      entityType: 'Pharmacy',
+      entityId: pharmacyId,
+      pharmacyId,
+      userId: actorId,
+      details: {
+        channel: 'push',
+        failedFor,
+        reason: threw ? 'exception' : 'no_delivery',
+      },
+      // no tx — this is post-commit and best-effort
+    });
+  } catch (_) {
+    // audit shim already swallows best-effort failures; this is belt-and-braces
+  }
 }
 
 module.exports = { listOwnDevices, revokeOwnDevice, listTeamDevices, approveDevice, denyDevice };

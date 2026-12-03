@@ -10,7 +10,7 @@
 
 **P-13c shipped to `med-version` (Render).** Commit `d02cd1e` (7 files), `0ba88b4` (docs). 11/11 tests in the device and route-policy suites; 336/336 full suite, 46/47 suites (the 47th is the pre-existing empty `src/test.js`).
 
-**P-13c-c outstanding** — manager push on approve/deny, `alert.delivery_failed` on failure. Nothing about the shipped commit depends on it; it is additive.
+**P-13c-c outstanding** — manager push on approve/deny, `alert.delivery.failed` on failure (dot-separated, matching the current catalogue.js convention — the doc previously said underscores; the code uses dots). Nothing about the shipped commit depends on it; it is additive.
 
 **Gate stays dark** — `requireDeviceApproval = false` everywhere. Do not flip until P-13c-c ships and a build with the devices screen reaches managers. Turning the gate on without the notification is the scenario the P-13b status (§2) warns against.
 
@@ -55,11 +55,11 @@ The mount prefix is `/api`, **not** `/api/devices` — the router's own paths al
 ---
 ## Open
 
-- **P-13c-c** â€” manager push on approve/deny, `alert.delivery_failed` on failure. Direct `expo-server-sdk` in try/catch, sent **after** the transaction commits. Two tests: "approve sends a push" and "push failure doesn't roll back the approval." Once this ships, and once a mobile build with the devices screen reaches managers, `requireDeviceApproval` can be flipped per pharmacy with `PATCH /pharmacy/settings`. Not before.
+- **P-13c-c** â€” manager push on approve/deny, `alert.delivery.failed` on failure (dot-separated, matching the current catalogue.js convention — the doc previously said underscores; the code uses dots). Direct `expo-server-sdk` in try/catch, sent **after** the transaction commits. Two tests: "approve sends a push" and "push failure doesn't roll back the approval." Once this ships, and once a mobile build with the devices screen reaches managers, `requireDeviceApproval` can be flipped per pharmacy with `PATCH /pharmacy/settings`. Not before.
 - **A `createApp()` smoke test** for the device routes (see lesson 2) â€” P-13c-c.
 - **`src/test.js` orphan suite** â€” pre-existing, separate commit. Add `testPathIgnorePatterns: ['<rootDir>/src/test.js']` to the jest config in `package.json` or `jest.config.js`, and the full suite becomes 46/46 suites green with 336 tests.
 - **P-13's `Done when` (Doc 2 Â§9.1)** â€” "New device from STAFF blocked until approved; deny revokes at once" â€” proven by `device-approval-gate.test.js` case 3 and the deny test in `devices-routes.test.js`. The Â§7.1 "alerts reach the manager within minutes" requirement is the P-13c-c gap.
-
+Status (P-13c-c landed): implemented with sendToUsers in push.service.js, returning { sent, failed, pruned }; approveDevice/denyDevice inspect the return and write alert.delivery.failed only when sent === 0 or the call threw. Best-effort, not in FAIL_CLOSED — device state stands. createApp() smoke test lives in tests/devices-routes-smoke.test.js (kept separate from the unit file, which mocks auth globally).
 ---
 
 ## Final shape of the two commits on `origin/med-version`

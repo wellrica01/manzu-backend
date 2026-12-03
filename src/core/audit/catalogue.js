@@ -82,6 +82,9 @@ const ACTIONS = {
   DEVICE_DENIED: 'device.denied',
   DEVICE_REVOKED: 'device.revoked',
 
+  // New: post-commit notifications (P-13c-c). Best-effort; never fail-closed.
+  ALERT_DELIVERY_FAILED: 'alert.delivery.failed',
+
   // New: step-up (FND-08)
   STEP_UP_GRANTED: 'stepup.granted',
   STEP_UP_DENIED: 'security.stepup.denied',
@@ -196,6 +199,9 @@ const REDACT = {
   DEVICE_APPROVED: { after: ['deviceId', 'userId', 'approvedById'] },
   DEVICE_DENIED:   { after: ['deviceId', 'userId', 'deniedById'] },
   DEVICE_REVOKED:  { after: ['deviceId', 'revokedById', 'self'] },
+
+  // Post-commit notification failures. No tokens, no message body, no PII.
+  ALERT_DELIVERY_FAILED: { after: ['channel', 'failedFor', 'reason'] },
 
   // Step-up.
   STEP_UP_GRANTED:  { after: ['scope', 'tier'] },

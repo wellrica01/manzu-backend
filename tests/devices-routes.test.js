@@ -12,6 +12,12 @@ const mockRepo = {
   denyDevice: jest.fn(),
   revokeDevice: jest.fn(),
 };
+
+const mockSendToUsers = jest.fn();
+jest.mock('../src/domains/pharmacy/push/push.service', () => ({
+  sendToUsers: mockSendToUsers,
+}));
+
 jest.mock('../src/domains/auth/pharmacy/pharmacy-session.repository', () => mockRepo);
 
 const mockRevokeAll = jest.fn();
@@ -57,6 +63,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockAudit.mockResolvedValue(undefined);
   mockRevokeAll.mockResolvedValue(undefined);
+  mockSendToUsers.mockResolvedValue({ sent: 1, failed: 0, pruned: 0 });
 });
 
 describe('device routes (P-13c)', () => {
@@ -93,6 +100,7 @@ describe('device routes (P-13c)', () => {
 
   test('POST /pharmacy/team/devices/:id/approve approves and writes audit', async () => {
     mockTx.$queryRaw.mockResolvedValue([{ id: 5, deviceId: 'y', actorId: 42, actorType: 'pharmacy_user' }]);
+    mockTx.pharmacyUser.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
     const r = await request(app()).post('/pharmacy/team/devices/5/approve');
     expect(r.status).toBe(200);
     expect(mockRepo.approveDevice).toHaveBeenCalledWith({ id: 5, approvedById: 6, tx: mockTx });
@@ -101,9 +109,43 @@ describe('device routes (P-13c)', () => {
 
   test('POST /pharmacy/team/devices/:id/deny denies, audits, and revokes all sessions', async () => {
     mockTx.$queryRaw.mockResolvedValue([{ id: 5, deviceId: 'y', actorId: 42, actorType: 'pharmacy_user' }]);
+    mockTx.pharmacyUser.findMany.mockResolvedValue([{ id: 1 }]);
     const r = await request(app()).post('/pharmacy/team/devices/5/deny');
     expect(r.status).toBe(200);
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'device.denied' }));
     expect(mockRevokeAll).toHaveBeenCalledWith(42);
+  });
+
+  test('approve sends a push to active managers', async () => {
+    mockTx.$queryRaw.mockResolvedValue([{ id: 5, deviceId: 'y', actorId: 42, actorType: 'pharmacy_user' }]);
+    mockTx.pharmacyUser.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+    const r = await request(app()).post('/pharmacy/team/devices/5/approve');
+    expect(r.status).toBe(200);
+    expect(mockSendToUsers).toHaveBeenCalledWith(
+      [1, 2],
+      expect.objectContaining({
+        title: 'Device approved',
+        data: expect.objectContaining({ type: 'device.approved' }),
+      })
+    );
+    // No alert.delivery.failed on a successful send.
+    expect(mockAudit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'alert.delivery.failed' })
+    );
+  });
+
+  test('push failure does not roll back the approval; alert.delivery.failed is written', async () => {
+    mockTx.$queryRaw.mockResolvedValue([{ id: 5, deviceId: 'y', actorId: 42, actorType: 'pharmacy_user' }]);
+    mockTx.pharmacyUser.findMany.mockResolvedValue([{ id: 1 }]);
+    mockSendToUsers.mockResolvedValue({ sent: 0, failed: 1, pruned: 0 });
+
+    const r = await request(app()).post('/pharmacy/team/devices/5/approve');
+    expect(r.status).toBe(200);                                // approval stands
+    expect(mockRepo.approveDevice).toHaveBeenCalled();         // repo call happened
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'device.approved' }));
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'alert.delivery.failed',
+      details: expect.objectContaining({ channel: 'push', failedFor: 'device.approved' }),
+    }));
   });
 });
