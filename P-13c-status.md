@@ -51,6 +51,24 @@ The mount prefix is `/api`, **not** `/api/devices` — the router's own paths al
 3. **`Set-Content -Encoding UTF8` on PowerShell 5.1 writes a BOM.** `pharmacy-session.repository.js` gained a `\xEF\xBB\xBF` at byte 0, which Node tolerates but git flags as a line-1 change. Lesson: `[System.IO.File]::WriteAllText($p, $text, [System.Text.UTF8Encoding]::new($false))` for BOM-less writes; `-Encoding ascii` for pure-ASCII; never `-Encoding UTF8` on 5.1.
 4. **`git commit --amend` rewrites `HEAD`, not the commit you name.** The first amend targeted the status-doc commit on top of `d91c894`, folding the wiring into a `docs` commit — a future `git revert` of that "docs" commit would have unmounted the routes. Fixed with `git reset --soft d91c894~1`, re-staging, and committing in the intended shape. Lesson: `--amend` is `HEAD`-only; if the mislabeled content is not `HEAD`, `reset --soft` and re-partition.
 5. **`git status`'s ahead-count is cached.** After `reset --soft`, `[ahead 3]` was reported against a reality of five. A fresh `git log origin/med-version..HEAD` corrected it. Lesson: the range command, not the ahead-count, is authoritative before a push.
+6. **Jest config: do not force ESM resolution.** Putting `"import"` in
+   `testEnvironmentOptions.customExportConditions` makes Jest resolve every
+   dual-package library (helmet, sharp, express, router, is-promise) to its
+   ESM build. `transformIgnorePatterns: []` compounds this by making Babel
+   try to transform all of `node_modules`, which fails on `import.meta`,
+   native bindings, and top-level await. The error surfaces one package at a
+   time (dedent → formidable → is-promise → sharp → …), which is why it cost
+   ~90 minutes before the real cause was obvious. The working config is:
+   - no `testEnvironmentOptions` block
+   - no `transformIgnorePatterns` line
+   - `moduleNameMapper` stubs in `tests/__mocks__/` for `dedent`,
+     `isomorphic-dompurify`, `@sentry/node`, `sharp`, `file-type`,
+     `formidable`
+   - global `jest.mock` in `tests/setup.js` for `expo-server-sdk`,
+     `twilio`, `@sendgrid/mail`, `@sentry/profiling-node`,
+     `@supabase/supabase-js`
+   - `restoreMocks: true` wipes `jest.fn().mockResolvedValue(...)` — use plain
+     functions in mock factories (as `tests/__mocks__/sharp.js` does)
 
 ---
 ## Open

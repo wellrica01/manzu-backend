@@ -21,6 +21,8 @@ const { authenticatePharmacy, authorizeRoles } = require('../middleware/auth');
 const { requireCapability } = require('../core/authz/require-capability');
 const { requireStepUp } = require('../core/authz/require-stepup');
 const { shape } = require('../core/authz/shapers/dashboard');
+const { sendError } = require('../core/errors/send-error');
+
 const router = express.Router();
 const supabase = require('../utils/supabaseClient')
 
@@ -985,32 +987,75 @@ router.get('/analytics/weekly', authenticatePharmacy, authorizeRoles('MANAGER'),
   }
 });
 
-// POST /pharmacy/sales - Record a new PoS sale (new schema)
-router.post('/sales', authenticatePharmacy, async (req, res) => {
-  try {
-    const { items, total, paymentMethod } = req.body;
-    if (!items || !Array.isArray(items) || !total || !paymentMethod) {
-      return res.status(400).json({ message: 'Invalid sale data' });
-    }
-    const sale = await pharmacySalesService.recordSale({
-      pharmacyId: req.user.pharmacyId,
-      items,
-      total,
-      paymentMethod,
-    });
-    res.status(201).json({ message: 'Sale recorded', sale });
-  } catch (error) {
-    console.error('Record sale error:', error.message);
-    res.status(500).json({
-      message: 'Internal server error',
-      requestId: req.requestId,
-    });
-  }
-});
+// POST /pharmacy/sales — Record a new PoS sale (P-09).
+// Server prices the sale; client `total` is an optional integrity check;
+// Idempotency-Key (optional in shadow mode) makes retries safe.
+router.post(
+  '/sales',
+  authenticatePharmacy,
+  requireCapability('pos.sell', { tier: 'T0', rate: 'sale' }),
+  async (req, res) => {
+    try {
+      const { items, total, paymentMethod } = req.body || {};
+      if (!Array.isArray(items) || items.length === 0) {
+        return sendError(res, 400, 'VALIDATION_ERROR', 'Sale items are required.', { requestId: req.requestId });
+      }
+      if (!paymentMethod) {
+        return sendError(res, 400, 'VALIDATION_ERROR', 'Payment method is required.', { requestId: req.requestId });
+      }
+      const idempotencyKey = req.get('Idempotency-Key') || null;
 
+      const actor = {
+        id: req.user.userId,
+        pharmacyId: req.user.pharmacyId,
+        role: req.user.role,
+        capabilities: req.user.capabilities || [],
+      };
+
+      const { sale, replayed } = await pharmacySalesService.recordSale({
+        actor,
+        pharmacyId: req.user.pharmacyId,
+        payload: { items, total, paymentMethod },
+        idempotencyKey,
+      });
+
+      if (replayed) res.set('Idempotent-Replay', 'true');
+
+      // Legacy shape: { message, sale }. Additive: receiptNo, status, totalKobo.
+      res.status(201).json({
+        message: replayed ? 'Sale already recorded' : 'Sale recorded',
+        sale: {
+          id: sale.id,
+          receiptNo: sale.receiptNo,
+          status: sale.status,
+          totalKobo: sale.totalKobo,
+          paymentMethod: sale.paymentMethod,
+          createdAt: sale.createdAt,
+          items: (sale.saleItems || []).map((i) => ({
+            medicationId: i.medicationId,
+            quantity: i.quantity,
+            price: i.unitPriceKobo / 100,        // naira, legacy
+            name: i.nameSnapshot,
+          })),
+        },
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendError(res, error.status, error.code, error.message, {
+          requestId: req.requestId,
+          ...(error.details || {}),
+        });
+      }
+      console.error('Record sale error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
 
 // GET /pharmacy/sales - Fetch sales with pagination and filters
-router.get('/sales', authenticatePharmacy, async (req, res) => {
+router.get('/sales', authenticatePharmacy,
+  requireCapability('sales.view.own', { tier: 'T0', rate: 'read' }),
+  async (req, res) => {
   try {
     const { 
       date, startDate, endDate, paymentMethod, minAmount, maxAmount,

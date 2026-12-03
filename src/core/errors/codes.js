@@ -31,7 +31,11 @@ const CODES = {
   // Offline plan reserved (Doc 1 §8.4)
   IDEMPOTENCY_MISMATCH: { status: 422, message: 'This request conflicts with an earlier one.' },
   STALE_STATE:          { status: 409, message: 'The data changed while you were offline. Please refresh.' },
-
+  
+  // POS (P-09)
+  TOTAL_MISMATCH:       { status: 409, message: 'The total changed while you were checking out. Please review the cart.' },
+  INSUFFICIENT_STOCK:   { status: 409, message: 'One or more items are no longer available in that quantity.' },
+  
   // Validation / not found / generic
   VALIDATION_ERROR:     { status: 400, message: 'Please check the details and try again.' },
   NOT_FOUND:            { status: 404, message: 'Not found.' },

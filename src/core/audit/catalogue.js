@@ -82,6 +82,11 @@ const ACTIONS = {
   DEVICE_DENIED: 'device.denied',
   DEVICE_REVOKED: 'device.revoked',
 
+  // New: POS (P-09)
+  POS_SALE_CREATED: 'pos.sale.created',
+  POS_TOTAL_MISMATCH: 'pos.total.mismatch',
+  POS_NO_IDEMPOTENCY_KEY: 'pos.no_idempotency_key',
+
   // New: post-commit notifications (P-13c-c). Best-effort; never fail-closed.
   ALERT_DELIVERY_FAILED: 'alert.delivery.failed',
 
@@ -199,6 +204,10 @@ const REDACT = {
   DEVICE_APPROVED: { after: ['deviceId', 'userId', 'approvedById'] },
   DEVICE_DENIED:   { after: ['deviceId', 'userId', 'deniedById'] },
   DEVICE_REVOKED:  { after: ['deviceId', 'revokedById', 'self'] },
+
+  POS_SALE_CREATED:       { after: ['receiptNo', 'totalKobo', 'lineCount', 'cashierId'] },
+  POS_TOTAL_MISMATCH:     { after: ['medicationIds', 'expected', 'received'] },
+  POS_NO_IDEMPOTENCY_KEY: { after: ['cashierId'] },
 
   // Post-commit notification failures. No tokens, no message body, no PII.
   ALERT_DELIVERY_FAILED: { after: ['channel', 'failedFor', 'reason'] },

@@ -49,6 +49,15 @@ const CAPABILITIES = Object.freeze([
   'payouts.view',
   'sales.view.own',
   'sales.view.all',
+  
+  // POS (P-09)
+  'pos.sell',
+  'pos.sell.rx',
+  'pos.discount',
+  'pos.void',
+  'pos.refund',
+  'pos.shift',
+  'sales.lookup',
 
   // Banking
   'banking.view',

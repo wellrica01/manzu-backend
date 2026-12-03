@@ -530,13 +530,17 @@ model Sale {
   voidedById     Int?      @map("voidedById")
   voidReason     String?   @map("voidReason") @db.VarChar(40)
   refundOfSaleId Int?      @map("refundOfSaleId")
+  idempotencyKey String? @db.VarChar(64)
+  requestHash    String? @db.VarChar(64)
 
   saleItems SaleItem[]
   // The relations to cashier/voidedBy/refundOf are optional — add them if you want
   // Prisma to enforce referential integrity at the model level. The SQL does not
   // declare FKs on those three, so leave them as plain Int? for now and add later.
+  
   @@unique([pharmacyId, receiptNo])
   @@index([pharmacyId, cashierId, createdAt])
+  @@unique([pharmacyId, cashierId, idempotencyKey], map: "Sale_pharmacyId_cashierId_idemKey_key")
 
 }
 
