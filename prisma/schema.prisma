@@ -322,6 +322,8 @@ model Pharmacy {
   recipientCode          String?                  @unique(map: "Pharmacy_recipientCode_unique") @db.VarChar(255)
   bankAccountLast4       String?                  @db.VarChar(4)
   bankReviewRequired     Boolean                  @default(false)
+  pharmacyCounters PharmacyCounter[]
+  posShifts        PosShift[]
   MedicationAvailability MedicationAvailability[]
   OperatingHour          OperatingHour[]
   Order                  Order[]
@@ -394,6 +396,51 @@ model PharmacyRefreshToken {
 
   @@index([userId])
   @@index([familyId])
+}
+
+model PharmacyCounter {
+  pharmacyId Int    @map("pharmacyId")
+  name       String @db.VarChar(30)
+  value      Int    @default(0)
+
+  pharmacy Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+
+  @@id([pharmacyId, name])
+  @@map("PharmacyCounter")
+}
+
+model PosShift {
+  id               Int       @id @default(autoincrement())
+  pharmacyId       Int       @map("pharmacyId")
+  userId           Int       @map("userId")
+  openedAt         DateTime  @default(now()) @map("openedAt") @db.Timestamptz(6)
+  closedAt         DateTime? @map("closedAt") @db.Timestamptz(6)
+  openingCashKobo  BigInt    @default(0) @map("openingCashKobo")
+  expectedCashKobo BigInt?   @map("expectedCashKobo")
+  countedCashKobo  BigInt?   @map("countedCashKobo")
+  differenceKobo   BigInt?   @map("differenceKobo")
+
+  pharmacy Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+
+  @@index([pharmacyId, openedAt])
+  @@map("PosShift")
+}
+
+model SaleItem {
+  id            Int    @id @default(autoincrement())
+  saleId        Int    @map("saleId")
+  medicationId  Int    @map("medicationId")
+  nameSnapshot  String @map("nameSnapshot") @db.VarChar(255)
+  quantity      Int
+  unitPriceKobo BigInt @map("unitPriceKobo")
+  discountKobo  BigInt @default(0) @map("discountKobo")
+  lineTotalKobo BigInt @map("lineTotalKobo")
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([saleId])
+  @@index([medicationId])
+  @@map("SaleItem")
 }
 
 model PushToken {
@@ -473,6 +520,24 @@ model Sale {
   paymentMethod String
   createdAt     DateTime @default(now()) @db.Timestamptz(6)
   Pharmacy      Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_pharmacy")
+  cashierId      Int?      @map("cashierId")
+  receiptNo      Int?      @map("receiptNo")
+  status         String    @default("COMPLETED") @db.VarChar(10)
+  totalKobo      BigInt?   @map("totalKobo")
+  discountKobo   BigInt    @default(0) @map("discountKobo")
+  shiftId        Int?      @map("shiftId")
+  voidedAt       DateTime? @map("voidedAt") @db.Timestamptz(6)
+  voidedById     Int?      @map("voidedById")
+  voidReason     String?   @map("voidReason") @db.VarChar(40)
+  refundOfSaleId Int?      @map("refundOfSaleId")
+
+  saleItems SaleItem[]
+  // The relations to cashier/voidedBy/refundOf are optional — add them if you want
+  // Prisma to enforce referential integrity at the model level. The SQL does not
+  // declare FKs on those three, so leave them as plain Int? for now and add later.
+  @@unique([pharmacyId, receiptNo])
+  @@index([pharmacyId, cashierId, createdAt])
+
 }
 
 model TherapeuticClass {
