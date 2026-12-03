@@ -279,60 +279,169 @@ async function fetchMedications(pharmacyId, options = {}) {
   });
 }
 
-/**
- * Update or create medication in inventory (UNIFIED METHOD)
- */
-async function updateOrCreateMedication({ pharmacyId, medicationId, stock, price, receivedDate, expiryDate, batchNumber }) {
-  // Verify pharmacy has access to this medication
+// P-10: delta-aware. Old callers send an absolute `stock`. The server reads
+// the current value under lock, computes the delta, and writes the same
+// StockAdjustment row the explicit receive/adjust routes write. The old API
+// shape ({ stock, price, ... }) keeps working — this is the backward-compat
+// core for the released mobile build.
+async function updateOrCreateMedication({
+  pharmacyId, medicationId, stock, price, receivedDate, expiryDate, batchNumber,
+  actor, // new: { id, role, capabilities } — optional for legacy callers
+}) {
   const pharmacy = await prisma.pharmacy.findUnique({
     where: { id: pharmacyId },
     select: { pharmacyType: true },
   });
+  if (!pharmacy) throw appError('NOT_FOUND', 'Pharmacy not found.');
 
-  if (!pharmacy) {
-    throw new Error('Pharmacy not found');
-  }
-
-  // Get medication details
-  const medication = await prisma.medication.findUnique({
-    where: { id: medicationId },
-  });
-
-  if (!medication) {
-    throw new Error('Medication not found');
-  }
-
-  // Check access
+  const medication = await prisma.medication.findUnique({ where: { id: medicationId } });
+  if (!medication) throw appError('NOT_FOUND', 'Medication not found.');
   if (!canPharmacyAccessMedication(pharmacy.pharmacyType, medication)) {
-    throw new Error(`Your pharmacy type (${pharmacy.pharmacyType}) cannot stock this medication`);
+    throw appError('VALIDATION_ERROR',
+      `Your pharmacy type (${pharmacy.pharmacyType}) cannot stock this medication`);
   }
 
-  // Upsert inventory
-  const updatedMedication = await repository.upsertMedicationInInventory(medicationId, pharmacyId, {
-    stock: parseInt(stock),
-    price: parseFloat(price.toFixed(2)),
-    receivedDate: receivedDate ? new Date(receivedDate) : null,
-    expiryDate: expiryDate ? new Date(expiryDate) : null,
-    batchNumber: batchNumber?.trim() || null,
+  // Effective actor. Legacy callers (deprecated addMedication/updateMedication)
+  // pass no actor; assume the highest role so the operation completes. The new
+  // route always passes an actor.
+  const effectiveActor = actor || { id: null, role: 'MANAGER', capabilities: [] };
+
+  return prisma.$transaction(async (tx) => {
+    const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
+    const beforeStock = row ? (row.stock ?? 0) : 0;
+    const isNew = !row;
+
+    // --- stock: absolute-to-delta conversion ---
+    let stockResult = null;
+    if (stock !== undefined && stock !== null) {
+      const absoluteStock = parseInt(stock, 10);
+      if (!Number.isInteger(absoluteStock) || absoluteStock < 0) {
+        throw appError('VALIDATION_ERROR', 'Stock must be a non-negative integer.');
+      }
+      const delta = absoluteStock - beforeStock;
+      if (delta === 0 && !isNew) {
+        // nothing to record; skip
+        stockResult = { delta: 0, before: beforeStock, after: beforeStock, skipped: true };
+      } else if (delta > 0) {
+        // receive: positive delta, reason RECEIVED, no approval needed
+        await repository.setStock(tx, pharmacyId, medicationId, absoluteStock);
+        const adjustment = await repository.insertStockAdjustment(tx, {
+          pharmacyId, medicationId, userId: effectiveActor.id || 0,
+          before: beforeStock, after: absoluteStock, delta,
+          reasonCode: 'RECEIVED', status: 'APPLIED',
+        });
+        await createAuditLog({
+          action: ACTIONS.INVENTORY_RECEIVED,
+          entityType: 'MedicationAvailability', entityId: medicationId, pharmacyId,
+          details: { medicationId, quantity: delta, batchNumber: batchNumber || null, adjustmentId: adjustment.id },
+          tx,
+        });
+        stockResult = { delta, before: beforeStock, after: absoluteStock };
+      } else {
+        // negative delta: check approval threshold (same as adjustStock)
+        const setting = await tx.pharmacySetting.findUnique({
+          where: { pharmacyId }, select: { adjustApprovalUnits: true },
+        });
+        const approvalThreshold = setting?.adjustApprovalUnits ?? 100;
+        const requiresApproval = Math.abs(delta) > approvalThreshold;
+
+        if (requiresApproval) {
+          const adjustment = await repository.insertStockAdjustment(tx, {
+            pharmacyId, medicationId, userId: effectiveActor.id || 0,
+            before: beforeStock, after: absoluteStock, delta,
+            reasonCode: 'COUNT_CORRECTION', status: 'PENDING_APPROVAL',
+          });
+          throw appError('APPROVAL_REQUIRED', null, { adjustmentId: adjustment.id });
+        }
+
+        await repository.setStock(tx, pharmacyId, medicationId, absoluteStock);
+        const adjustment = await repository.insertStockAdjustment(tx, {
+          pharmacyId, medicationId, userId: effectiveActor.id || 0,
+          before: beforeStock, after: absoluteStock, delta,
+          reasonCode: 'COUNT_CORRECTION', status: 'APPLIED',
+        });
+        await createAuditLog({
+          action: ACTIONS.INVENTORY_ADJUSTED,
+          entityType: 'MedicationAvailability', entityId: medicationId, pharmacyId,
+          details: { medicationId, before: beforeStock, after: absoluteStock, delta,
+                     reasonCode: 'COUNT_CORRECTION', adjustmentId: adjustment.id },
+          tx,
+        });
+        stockResult = { delta, before: beforeStock, after: absoluteStock };
+      }
+    }
+
+    // --- price: write PriceHistory if changed ---
+    let priceResult = null;
+    if (price !== undefined && price !== null) {
+      const newPrice = parseFloat(price);
+      if (!Number.isFinite(newPrice) || newPrice <= 0) {
+        throw appError('VALIDATION_ERROR', 'Price must be a positive number.');
+      }
+      const oldPrice = row?.price ?? null;
+      if (oldPrice !== newPrice) {
+        if (isNew) {
+          await tx.medicationAvailability.create({
+            data: { pharmacyId, medicationId, stock: stockResult?.after ?? 0, price: newPrice,
+                    batchNumber: batchNumber?.trim() || null,
+                    expiryDate: expiryDate ? new Date(expiryDate) : null },
+          });
+        } else {
+          await tx.medicationAvailability.update({
+            where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+            data: { price: newPrice },
+          });
+        }
+        await repository.insertPriceHistory(tx, {
+          medicationId, oldPrice, newPrice, changedById: effectiveActor.id || 0,
+        });
+        await createAuditLog({
+          action: ACTIONS.INVENTORY_PRICE_CHANGED,
+          entityType: 'MedicationAvailability', entityId: medicationId, pharmacyId,
+          details: { medicationId, oldPrice, newPrice, reason: 'legacy PATCH' },
+          tx,
+        });
+        priceResult = { oldPrice, newPrice };
+      }
+    }
+
+    // --- non-stock, non-price fields ---
+    if (batchNumber !== undefined || expiryDate !== undefined || receivedDate !== undefined) {
+      if (!isNew) {
+        await tx.medicationAvailability.update({
+          where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+          data: {
+            ...(batchNumber !== undefined ? { batchNumber: batchNumber?.trim() || null } : {}),
+            ...(expiryDate !== undefined ? { expiryDate: expiryDate ? new Date(expiryDate) : null } : {}),
+            ...(receivedDate !== undefined ? { receivedDate: receivedDate ? new Date(receivedDate) : null } : {}),
+          },
+        });
+      }
+    }
+
+    // --- build the response the route will return ---
+    const finalRow = await repository.findMedicationInInventory(medicationId, pharmacyId);
+    if (!finalRow) throw appError('SERVER_ERROR', 'Inventory row missing after update.');
+    const activeSubstances = finalRow.Medication.Medication_MedicationIngredient
+      .map(mi => mi.MedicationIngredient.ActiveSubstance?.name)
+      .filter(Boolean)
+      .join(', ');
+
+    return {
+      pharmacyId: finalRow.pharmacyId,
+      medicationId: finalRow.medicationId,
+      brandName: finalRow.Medication.brandName,
+      activeSubstances,
+      stock: finalRow.stock,
+      price: finalRow.price,
+      receivedDate: finalRow.receivedDate,
+      expiryDate: finalRow.expiryDate,
+      batchNumber: finalRow.batchNumber,
+      stockChange: stockResult,
+      priceChange: priceResult,
+    };
   });
-
-  const activeSubstances = updatedMedication.Medication.Medication_MedicationIngredient
-    .map(mi => mi.MedicationIngredient.ActiveSubstance.name)
-    .join(', ');
-
-  return {
-    pharmacyId: updatedMedication.pharmacyId,
-    medicationId: updatedMedication.medicationId,
-    brandName: updatedMedication.Medication.brandName,
-    activeSubstances,
-    stock: updatedMedication.stock,
-    price: updatedMedication.price,
-    receivedDate: updatedMedication.receivedDate,
-    expiryDate: updatedMedication.expiryDate,
-    batchNumber: updatedMedication.batchNumber,
-  };
 }
-
 
 // ---------------------------------------------------------------------------
 // P-10: inventory stock movements
@@ -563,6 +672,83 @@ async function approveAdjustment({ actor, pharmacyId, adjustmentId }) {
   });
 }
 
+
+// Change the price of an inventory line. Writes PriceHistory with the old and
+// new price, an audit event, and — if the change is over PharmacySetting.
+// priceChangeCapPct — requires T2 step-up (enforced at the route layer; the
+// service only records what happened). A zero price is blocked here; the route
+// layer's T2 gate ensures only a manager can push a zero change through.
+async function changePrice({ actor, pharmacyId, medicationId, newPrice, reason }) {
+  if (typeof newPrice !== 'number' || !Number.isFinite(newPrice) || newPrice <= 0) {
+    throw appError('VALIDATION_ERROR', 'Price must be a positive number.');
+  }
+  if (!reason || !reason.trim()) {
+    throw appError('VALIDATION_ERROR', 'A reason is required for price changes.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
+    if (!row) throw appError('NOT_FOUND', 'Medication not in inventory.');
+    const oldPrice = row.price ?? 0;
+    if (oldPrice === newPrice) {
+      return { oldPrice, newPrice, changed: false };
+    }
+
+    await tx.medicationAvailability.update({
+      where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+      data: { price: newPrice },
+    });
+    await repository.insertPriceHistory(tx, {
+      medicationId, oldPrice, newPrice, changedById: actor.id,
+    });
+
+    await createAuditLog({
+      action: ACTIONS.INVENTORY_PRICE_CHANGED,
+      entityType: 'MedicationAvailability',
+      entityId: medicationId,
+      pharmacyId,
+      details: { medicationId, oldPrice, newPrice, reason: reason.trim() },
+      tx,
+    });
+
+    return { oldPrice, newPrice, changed: true };
+  });
+}
+
+// Archive: set archivedAt + archivedById. PHARMACIST may only archive zero-
+// stock lines; MANAGER may archive with stock (the T1 step-up is on the route).
+// Archived rows disappear from POS and search but keep order and sale refs.
+async function archiveMedication({ actor, pharmacyId, medicationId }) {
+  return prisma.$transaction(async (tx) => {
+    const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
+    if (!row) throw appError('NOT_FOUND', 'Medication not in inventory.');
+    if (row.archivedAt) {
+      throw appError('CONFLICT', 'Medication is already archived.');
+    }
+    if (actor.role === 'PHARMACIST' && (row.stock ?? 0) > 0) {
+      throw appError('FORBIDDEN_CAPABILITY',
+        'Pharmacists may only archive medications with zero stock.');
+    }
+
+    await repository.setArchived(tx, pharmacyId, medicationId, actor.id);
+
+    await createAuditLog({
+      action: ACTIONS.INVENTORY_ARCHIVED,
+      entityType: 'MedicationAvailability',
+      entityId: medicationId,
+      pharmacyId,
+      details: {
+        medicationId,
+        archivedById: actor.id,
+        stockAtArchive: row.stock ?? 0,
+      },
+      tx,
+    });
+
+    return { archived: true };
+  });
+}
+
 /**
  * Add medication to pharmacy inventory
  * DEPRECATED: Use updateOrCreateMedication instead
@@ -632,4 +818,6 @@ module.exports = {
   receiveStock,
   adjustStock,
   approveAdjustment,
+  changePrice,
+  archiveMedication,
 };
