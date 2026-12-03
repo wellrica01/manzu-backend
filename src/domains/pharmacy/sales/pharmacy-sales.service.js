@@ -16,6 +16,8 @@ const prisma = require('../../../core/database/prisma');
 const repo = require('./pharmacy-sales.repository');
 const { createAuditLog } = require('../../../utils/audit-logger');
 const { ACTIONS } = require('../../../core/audit/catalogue');
+const { evaluateInline } = require('../../../core/detection/evaluator');
+const alert = require('../detection/alert.service');
 const { CODES } = require('../../../core/errors/codes');
 
 function appError(code, message, details) {
@@ -174,6 +176,47 @@ async function recordSale({ actor, pharmacyId, payload, idempotencyKey }) {
     }
 
     return { sale, replayed: false };
+  }).catch(async (err) => {
+    // Gap fix (P-09): the catalogue knows POS_TOTAL_MISMATCH but nothing
+    // wrote it. Best-effort, outside the tx so the rollback cannot erase it.
+    // Detection hook #2 rides on the same event. Neither may mask the 409.
+    if (err && err.code === 'TOTAL_MISMATCH') {
+      try {
+        await createAuditLog({
+          action: ACTIONS.POS_TOTAL_MISMATCH,
+          entityType: 'Sale',
+          pharmacyId,
+          details: {
+            medicationIds: Array.isArray(payload.items)
+              ? payload.items.map((i) => i.medicationId)
+              : [],
+            expected: err.details && err.details.expected,
+            received: err.details && err.details.received,
+          },
+        });
+      } catch (_) { /* best effort */ }
+
+      try {
+        const findings = await evaluateInline(['sale_integrity'], {
+          pharmacyId,
+          actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
+          event: {
+            action: ACTIONS.POS_TOTAL_MISMATCH,
+            occurredAt: new Date(),
+            payload: {
+              medicationCount: Array.isArray(payload.items) ? payload.items.length : 0,
+            },
+          },
+        });
+        if (findings.length > 0) {
+          await alert.deliver(findings, {
+            pharmacyId,
+            actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
+          });
+        }
+      } catch (_) { /* detection is best-effort */ }
+    }
+    throw err;
   });
 }
 

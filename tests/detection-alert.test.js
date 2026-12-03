@@ -48,6 +48,9 @@ test('writes the audit event before pushing', async () => {
     data: expect.objectContaining({ ruleId: 'brute_force' }),
   }));
   expect(pushMock.sendToPharmacy).not.toHaveBeenCalled();
+  const detCall = auditMock.createAuditLog.mock.calls[0][0];
+  expect(detCall.details).toBeDefined();
+  expect(detCall.after).toBeUndefined();
 });
 
 test('does not push for info findings', async () => {
@@ -67,8 +70,12 @@ test('writes ALERT_DELIVERY_FAILED when no tickets are accepted', async () => {
   );
   expect(auditMock.createAuditLog).toHaveBeenCalledWith(expect.objectContaining({
     action: ACTIONS.ALERT_DELIVERY_FAILED,
-    after: expect.objectContaining({ channel: 'push', failedFor: 'brute_force' }),
+    details: expect.objectContaining({ channel: 'push', failedFor: 'brute_force' }),
   }));
+  const failCall = auditMock.createAuditLog.mock.calls.find(
+    ([e]) => e.action === ACTIONS.ALERT_DELIVERY_FAILED,
+  );
+  expect(failCall[0].after).toBeUndefined();
 });
 
 test('never throws when the audit write fails', async () => {

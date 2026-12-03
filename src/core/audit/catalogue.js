@@ -240,6 +240,8 @@ const REDACT = {
   DEVICE_REVOKED:  { after: ['deviceId', 'revokedById', 'self'] },
 
   POS_SALE_CREATED:       { after: ['receiptNo', 'totalKobo', 'lineCount', 'cashierId'] },
+  
+  // expected/received are naira; totalKobo elsewhere is kobo.
   POS_TOTAL_MISMATCH:     { after: ['medicationIds', 'expected', 'received'] },
   POS_NO_IDEMPOTENCY_KEY: { after: ['cashierId'] },
   POS_SALE_VOIDED: { after: ['receiptNo', 'reasonCode', 'note', 'voidedById', 'lineCount'] },

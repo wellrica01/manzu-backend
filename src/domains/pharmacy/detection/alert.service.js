@@ -44,7 +44,7 @@ async function deliver(findings, { pharmacyId, actor }) {
         actorType: actor && actor.id ? 'user' : 'system',
         actorId: actor && actor.id ? String(actor.id) : null,
         actorLabel: actor && actor.label ? actor.label : 'System',
-        after: f.detail || {},
+        details: f.detail || {},          // ← was `after:`
       });
     } catch (err) {
       // eslint-disable-next-line no-console
@@ -83,7 +83,7 @@ async function writeDeliveryFailure({ pharmacyId, finding, managerCount, err }) 
       actorType: 'system',
       actorId: null,
       actorLabel: 'System',
-      after: {
+      details: {
         channel: 'push',
         failedFor: finding.ruleId,
         reason: err ? String(err.message || err) : 'no tickets accepted',
