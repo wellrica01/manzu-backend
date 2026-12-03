@@ -22,6 +22,9 @@
 // The fallback goes through the same can() checks, so deny-by-default holds
 // on the fallback path too.
 
+const throttle = require('../throttle');
+const { evaluateInline } = require('../detection/evaluator');
+const alert = require('../../domains/pharmacy/detection/alert.service');
 const { can } = require('./can');
 const { currentActor } = require('../context/actor-context');
 const { sendError } = require('../errors/send-error');
@@ -82,18 +85,52 @@ function requireCapability(capability, opts) {
 
     if (allowed) return next();
 
-    // Deny: record, then either log-and-continue or send 403.
+    // Deny. Count first (shared throttle store, survives restarts and
+    // instances), then record with the count, then let detection decide.
+    // Nothing here may turn the 403 into a 500.
+    let thr = null;
     try {
-      await security.record(require('../database/prisma'), {
-        action: 'security.capability.denied',
-        entityType: 'Capability',
-        entityId: capability,
-        severity: 'warning',
-        after: { capability, mode },
+      thr = await throttle.hit({
+        class: 'detection:privilege_probe',
+        key: String(actor.id),
+        windowMs: 10 * 60 * 1000,
+        max: 10,
+        lockoutMinutes: 0, // counting, not blocking
       });
-    } catch (_) {
-      // security.record never throws; this catch is defensive only.
-    }
+    } catch (_) { /* counting is best-effort */ }
+
+    try {
+      await security.record(
+        require('../database/prisma'),
+        {
+          action: 'security.capability.denied',
+          entityType: 'Capability',
+          entityId: capability,
+          severity: 'warning',
+          after: { capability, mode, count: thr ? thr.count : undefined },
+        },
+        { skipFlood: true },
+      );
+    } catch (_) { /* security.record never throws; defensive only */ }
+
+    try {
+      const findings = await evaluateInline(['privilege_probing'], {
+        pharmacyId: actor.pharmacyId,
+        actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
+        event: {
+          action: 'security.capability.denied',
+          occurredAt: new Date(),
+          payload: { capability, mode },
+        },
+        throttle: thr,
+      });
+      if (findings.length > 0) {
+        await alert.deliver(findings, {
+          pharmacyId: actor.pharmacyId,
+          actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
+        });
+      }
+    } catch (_) { /* detection is best-effort; never blocks the deny */ }
 
     if (mode === 'log') {
       return next();
@@ -140,20 +177,56 @@ function requireAnyCapability(capabilities, opts) {
 
     if (allowed) return next();
 
-    // Deny: record the first capability that would have granted access in
-    // enforce mode (the others are equivalent for the event).
+     // Deny. Count once for the request (not once per capability), then
+    // record with the count, then let detection decide. Nothing here may
+    // turn the 403 into a 500.
     const enforceCaps = capabilities.filter((c, i) => modes[i] === 'enforce');
+
+    let thr = null;
+    try {
+      thr = await throttle.hit({
+        class: 'detection:privilege_probe',
+        key: String(actor.id),
+        windowMs: 10 * 60 * 1000,
+        max: 10,
+        lockoutMinutes: 0, // counting, not blocking
+      });
+    } catch (_) { /* counting is best-effort */ }
+
     for (const capability of (enforceCaps.length > 0 ? enforceCaps : capabilities)) {
       try {
-        await security.record(require('../database/prisma'), {
-          action: 'security.capability.denied',
-          entityType: 'Capability',
-          entityId: capability,
-          severity: 'warning',
-          after: { capability, mode: modeFor(capability) },
-        });
+        await security.record(
+          require('../database/prisma'),
+          {
+            action: 'security.capability.denied',
+            entityType: 'Capability',
+            entityId: capability,
+            severity: 'warning',
+            after: { capability, mode: modeFor(capability), count: thr ? thr.count : undefined },
+          },
+          { skipFlood: true },
+        );
       } catch (_) { /* defensive only */ }
     }
+
+    try {
+      const findings = await evaluateInline(['privilege_probing'], {
+        pharmacyId: actor.pharmacyId,
+        actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
+        event: {
+          action: 'security.capability.denied',
+          occurredAt: new Date(),
+          payload: { capabilities, mode: enforceCaps.length > 0 ? 'enforce' : 'log' },
+        },
+        throttle: thr,
+      });
+      if (findings.length > 0) {
+        await alert.deliver(findings, {
+          pharmacyId: actor.pharmacyId,
+          actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
+        });
+      }
+    } catch (_) { /* detection is best-effort; never blocks the deny */ }
 
     if (enforceCaps.length === 0) return next(); // all in log mode: shadow-through
 

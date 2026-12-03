@@ -55,10 +55,11 @@ function shouldAlertNow(event) {
   return true;
 }
 
-async function record_(prisma, event) {
+async function record_(prisma, event, options) {
   if (!event || !event.action) return null;
+  const opts = options || {};
   try {
-    if (shouldSkip(event.action, actorIdForFlood(event))) return null;
+    if (!opts.skipFlood && shouldSkip(event.action, actorIdForFlood(event))) return null;
     return await record(prisma, {
       ...event,
       kind: 'security',

@@ -260,7 +260,7 @@ const REDACT = {
   STEP_UP_DENIED:   { after: ['scope', 'tier', 'reason'] },
 
   // Capability and flags.
-  CAPABILITY_DENIED: { after: ['capability', 'mode'] },
+  CAPABILITY_DENIED: { after: ['capability', 'mode', 'count'] },
   FLAG_CHANGED:      { before: ['value'], after: ['value'] },
 
   // Security events.
