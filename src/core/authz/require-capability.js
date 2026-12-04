@@ -129,6 +129,19 @@ function requireCapability(capability, opts) {
           pharmacyId: actor.pharmacyId,
           actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
         });
+
+        // P-12 hook #1b: at 10 denied checks, kill the session. Gated behind
+        // DETECTION_REVOKE_ENABLED (default off) — the 403 for THIS request
+        // still returns; the next request fails on SESSION_REVOKED.
+        const wantsRevoke = findings.some((f) => f.detail && f.detail.revoke === true);
+        if (wantsRevoke && process.env.DETECTION_REVOKE_ENABLED === 'true') {
+          try {
+            const sessionService = require('../../domains/auth/pharmacy/pharmacy-session.service');
+            await sessionService.revokeAllForUser(actor.id);
+          } catch (revokeErr) {
+            console.error('privilege_probing revoke failed', { userId: actor.id, message: revokeErr && revokeErr.message });
+          }
+        }
       }
     } catch (_) { /* detection is best-effort; never blocks the deny */ }
 
@@ -216,7 +229,7 @@ function requireAnyCapability(capabilities, opts) {
         event: {
           action: 'security.capability.denied',
           occurredAt: new Date(),
-          payload: { capabilities, mode: enforceCaps.length > 0 ? 'enforce' : 'log' },
+          payload: { capability, mode },
         },
         throttle: thr,
       });
@@ -225,6 +238,19 @@ function requireAnyCapability(capabilities, opts) {
           pharmacyId: actor.pharmacyId,
           actor: { id: actor.id, role: actor.role, label: `user:${actor.id}` },
         });
+
+        // P-12 hook #1b: at 10 denied checks, kill the session. Gated behind
+        // DETECTION_REVOKE_ENABLED (default off) — the 403 for THIS request
+        // still returns; the next request fails on SESSION_REVOKED.
+        const wantsRevoke = findings.some((f) => f.detail && f.detail.revoke === true);
+        if (wantsRevoke && process.env.DETECTION_REVOKE_ENABLED === 'true') {
+          try {
+            const sessionService = require('../../domains/auth/pharmacy/pharmacy-session.service');
+            await sessionService.revokeAllForUser(actor.id);
+          } catch (revokeErr) {
+            console.error('privilege_probing revoke failed', { userId: actor.id, message: revokeErr && revokeErr.message });
+          }
+        }
       }
     } catch (_) { /* detection is best-effort; never blocks the deny */ }
 
