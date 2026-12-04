@@ -507,6 +507,58 @@ async function fetchSales(pharmacyId, where, orderBy, skip, take) {
   return { rows, total };
 }
 
+// SEC-23: prevent CSV formula injection. Cells beginning with = + - @ TAB
+// or CR are prefixed with a single quote so Excel/Sheets treat them as
+// literal text. Applied to every cell so future columns are safe by default.
+function escapeCsvCell(value) {
+  if (value == null) return '';
+  const s = String(value);
+  if (/^[=+\-@\t\r]/.test(s)) return `'${s}`;
+  return s;
+}
+
+function csvRow(cells) {
+  return cells.map(escapeCsvCell).map((c) => {
+    if (/[",\n\r]/.test(c)) return `"${c.replace(/"/g, '""')}"`;
+    return c;
+  }).join(',');
+}
+
+const EXPORT_ROW_CAP = 10000;
+
+// Export sales to CSV. Capped at EXPORT_ROW_CAP rows (truncated with a
+// header flag) and watermarked with pharmacy id + generation timestamp.
+async function exportSalesCsv(pharmacyId, { date, startDate, endDate, paymentMethod } = {}) {
+  const where = { pharmacyId };
+  if (date) {
+    where.createdAt = { gte: new Date(date + 'T00:00:00.000Z'), lte: new Date(date + 'T23:59:59.999Z') };
+  } else if (startDate && endDate) {
+    where.createdAt = {
+      gte: new Date(startDate + 'T00:00:00.000Z'),
+      lte: new Date(endDate + 'T23:59:59.999Z'),
+    };
+  }
+  if (paymentMethod) where.paymentMethod = paymentMethod;
+
+  const sales = await prisma.sale.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    take: EXPORT_ROW_CAP + 1,
+  });
+  const truncated = sales.length > EXPORT_ROW_CAP;
+  const rows = truncated ? sales.slice(0, EXPORT_ROW_CAP) : sales;
+
+  const lines = [];
+  lines.push(`# Manzu confidential export - pharmacy ${pharmacyId} - generated ${new Date().toISOString()} - rows ${rows.length}${truncated ? ' (truncated)' : ''}`);
+  lines.push(csvRow(['Transaction ID', 'Date', 'Time', 'Items Count', 'Total Amount', 'Payment Method']));
+  for (const sale of rows) {
+    const d = new Date(sale.createdAt);
+    const items = Array.isArray(sale.items) ? sale.items : [];
+    const itemsCount = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+    lines.push(csvRow([sale.id, d.toLocaleDateString(), d.toLocaleTimeString(), itemsCount, sale.total, sale.paymentMethod]));
+  }
+  return { csv: lines.join('\n'), rowCount: rows.length, truncated, pharmacyId };
+}
 module.exports = {
   recordSale,
   voidSale,
@@ -515,4 +567,5 @@ module.exports = {
   openShift,
   closeShift,
   fetchSales,
+  exportSalesCsv,
 };

@@ -1537,60 +1537,35 @@ router.post(
 
 
 // New export endpoint
-router.get('/sales/export', authenticatePharmacy, authorizeRoles('MANAGER'), async (req, res) => {
-  try {
-    const { date, startDate, endDate, paymentMethod } = req.query;
-    
-    let where = { pharmacyId: req.user.pharmacyId };
-    
-    if (date) {
-      const start = new Date(date + 'T00:00:00.000Z');
-      const end = new Date(date + 'T23:59:59.999Z');
-      where.createdAt = { gte: start, lte: end };
-    } else if (startDate && endDate) {
-      where.createdAt = {
-        gte: new Date(startDate + 'T00:00:00.000Z'),
-        lte: new Date(endDate + 'T23:59:59.999Z')
-      };
+router.get(
+  '/sales/export',
+  authenticatePharmacy,
+  requireCapability('sales.export', { tier: 'T2', rate: 'export' }),
+  requireStepUp('sales.export'),
+  async (req, res) => {
+    try {
+      const { date, startDate, endDate, paymentMethod } = req.query;
+      const { csv, rowCount, truncated, pharmacyId } = await pharmacySalesService.exportSalesCsv(
+        req.user.pharmacyId,
+        { date, startDate, endDate, paymentMethod }
+      );
+      if (truncated) res.set('X-Row-Limit-Reached', 'true');
+      const stamp = new Date().toISOString().split('T')[0];
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename=sales-export-${pharmacyId}-${stamp}-${rowCount}.csv`
+      );
+      res.status(200).send(csv);
+    } catch (error) {
+      console.error('Export sales error:', error.message);
+      res.status(500).json({
+        message: 'Internal server error',
+        requestId: req.requestId,
+      });
     }
-    
-    if (paymentMethod) where.paymentMethod = paymentMethod;
-    
-    const sales = await prisma.sale.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-    });
-    
-    // Generate CSV
-    const csvRows = [];
-    csvRows.push('Transaction ID,Date,Time,Items Count,Total Amount,Payment Method');
-    
-    sales.forEach(sale => {
-      const date = new Date(sale.createdAt);
-      const itemsCount = sale.items.reduce((sum, item) => sum + item.quantity, 0);
-      csvRows.push([
-        sale.id,
-        date.toLocaleDateString(),
-        date.toLocaleTimeString(),
-        itemsCount,
-        sale.total,
-        sale.paymentMethod
-      ].join(','));
-    });
-    
-    const csvContent = csvRows.join('\n');
-    
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename=sales-export-${new Date().toISOString().split('T')[0]}.csv`);
-    res.status(200).send(csvContent);
-  } catch (error) {
-    console.error('Export sales error:', error.message);
-    res.status(500).json({
-      message: 'Internal server error',
-      requestId: req.requestId,
-    });
   }
-});
+);
 
 
 // POST /pharmacy/change-password - Removed: it wrote an 8+ char password over the PIN hash and locked users out of PIN login.
