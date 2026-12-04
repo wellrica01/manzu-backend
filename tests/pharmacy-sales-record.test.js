@@ -27,7 +27,14 @@ const mockTx = {
 
 jest.mock('../src/core/database/prisma', () => ({
   $transaction: (fn) => fn(mockTx),
+  pharmacy: { findUnique: jest.fn() },
 }));
+
+jest.mock('../src/domains/pharmacy/settings/settings.service', () => ({
+  getSettings: jest.fn(),
+}));
+
+const settingsService = require('../src/domains/pharmacy/settings/settings.service');
 
 jest.mock('../src/utils/audit-logger', () => ({
   createAuditLog: jest.fn().mockResolvedValue(undefined),
@@ -46,6 +53,7 @@ const mockRepo = {
 jest.mock('../src/domains/pharmacy/sales/pharmacy-sales.repository', () => mockRepo);
 
 const { createAuditLog } = require('../src/utils/audit-logger');
+const prisma = require('../src/core/database/prisma');
 const service = require('../src/domains/pharmacy/sales/pharmacy-sales.service');
 
 // --- Fixtures ------------------------------------------------------------
@@ -78,6 +86,8 @@ const INVENTORY = [
 
 function resetMocks() {
   jest.clearAllMocks();
+  prisma.pharmacy.findUnique.mockResolvedValue({ pharmacyType: 'COMMUNITY' });
+  settingsService.getSettings.mockResolvedValue({ discountCapPct: 0 });
   mockRepo.lockInventoryRows.mockResolvedValue(INVENTORY);
   mockRepo.decrementStockConditional.mockResolvedValue(1);
   mockRepo.claimReceiptNumber.mockResolvedValue(123);
@@ -195,6 +205,82 @@ describe('recordSale transaction shape (P-09)', () => {
     expect(replayed).toBe(true);
     expect(sale.id).toBe(500);
     expect(mockRepo.decrementStockConditional).not.toHaveBeenCalled();
+    expect(mockRepo.createSaleWithItems).not.toHaveBeenCalled();
+  });
+});
+
+describe('recordSale policy guards (V4)', () => {
+  beforeEach(resetMocks);
+
+  afterEach(() => {
+    delete process.env.POS_RX_PMV_ENFORCE;
+  });
+
+  test('V4b: discount above the pharmacy cap throws FORBIDDEN_CAPABILITY', async () => {
+    settingsService.getSettings.mockResolvedValue({ discountCapPct: 10 });
+    const payload = {
+      items: [{ medicationId: 100, quantity: 1, discount: 30, reasonCode: 'PROMO' }],
+      paymentMethod: 'CASH',
+    };
+
+    await expect(
+      service.recordSale({ actor: ACTOR, pharmacyId: PHARMACY, payload, idempotencyKey: 'cap-key' })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN_CAPABILITY' });
+    expect(mockRepo.createSaleWithItems).not.toHaveBeenCalled();
+  });
+
+  test('V4b: discount without a reason code throws VALIDATION_ERROR', async () => {
+    settingsService.getSettings.mockResolvedValue({ discountCapPct: 50 });
+    const payload = {
+      items: [{ medicationId: 100, quantity: 1, discount: 10 }],
+      paymentMethod: 'CASH',
+    };
+
+    await expect(
+      service.recordSale({ actor: ACTOR, pharmacyId: PHARMACY, payload, idempotencyKey: 'no-reason-key' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(mockRepo.createSaleWithItems).not.toHaveBeenCalled();
+  });
+
+  test('V4a: PMV pharmacy selling rx is allowed in shadow mode and logs the attempt', async () => {
+    prisma.pharmacy.findUnique.mockResolvedValue({ pharmacyType: 'PMV' });
+    mockRepo.lockInventoryRows.mockResolvedValue([
+      { ...INVENTORY[0], prescriptionRequired: true },
+    ]);
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const payload = {
+      items: [{ medicationId: 100, quantity: 1 }],
+      paymentMethod: 'CASH',
+    };
+
+    const { sale } = await service.recordSale({
+      actor: ACTOR,
+      pharmacyId: PHARMACY,
+      payload,
+      idempotencyKey: 'pmv-shadow-key',
+    });
+
+    expect(sale.id).toBe(999);
+    const warned = warnSpy.mock.calls.some((args) => String(args[0]).startsWith('POS_RX_PMV_ATTEMPT'));
+    expect(warned).toBe(true);
+  });
+
+  test('V4a: PMV pharmacy selling rx throws when POS_RX_PMV_ENFORCE=1', async () => {
+    process.env.POS_RX_PMV_ENFORCE = '1';
+    prisma.pharmacy.findUnique.mockResolvedValue({ pharmacyType: 'PMV' });
+    mockRepo.lockInventoryRows.mockResolvedValue([
+      { ...INVENTORY[0], prescriptionRequired: true },
+    ]);
+
+    const payload = {
+      items: [{ medicationId: 100, quantity: 1 }],
+      paymentMethod: 'CASH',
+    };
+
+    await expect(
+      service.recordSale({ actor: ACTOR, pharmacyId: PHARMACY, payload, idempotencyKey: 'pmv-enforce-key' })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN_CAPABILITY' });
     expect(mockRepo.createSaleWithItems).not.toHaveBeenCalled();
   });
 });

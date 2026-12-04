@@ -21,6 +21,7 @@ const alert = require('../detection/alert.service');
 const { CODES } = require('../../../core/errors/codes');
 const { isWithinOperatingHours } = require('../profile/operating-hours');
 const settingsService = require('../settings/settings.service');
+const { canPharmacyAccessMedication } = require('../../../utils/medicationAccessControl');
 
 function appError(code, message, details) {
   const info = CODES[code] || CODES.SERVER_ERROR;
@@ -48,6 +49,18 @@ function hashRequest(payload) {
 async function recordSale({ actor, pharmacyId, payload, idempotencyKey }) {
   const cashierId = actor.id;
   const requestHash = idempotencyKey ? hashRequest(payload) : null;
+
+  // V4: pharmacy policy is static config; read it before the tx.
+  const [pharmacy, saleSettings] = await Promise.all([
+    prisma.pharmacy.findUnique({
+      where: { id: pharmacyId },
+      select: { pharmacyType: true },
+    }),
+    settingsService.getSettings(pharmacyId),
+  ]);
+  if (!pharmacy) throw appError('NOT_FOUND', `Pharmacy ${pharmacyId} not found`);
+  const pharmacyType = pharmacy.pharmacyType;
+  const discountCapPct = Number(saleSettings.discountCapPct);
 
     const saleResult = await prisma.$transaction(async (tx) => {
     // 1. Idempotency check (only if a key was sent)
@@ -80,20 +93,46 @@ async function recordSale({ actor, pharmacyId, payload, idempotencyKey }) {
       if (row.expiryDate && new Date(row.expiryDate) < new Date()) {
         throw appError('VALIDATION_ERROR', `Medication ${item.medicationId} is expired`);
       }
-      // Rx guard — shadow mode; enforcement depends on pos.sell.rx capability
-      // and Pharmacy.pharmacyType. The route layer passes `actor` with
-      // capabilities resolved; for now check the capability set.
-      if (row.prescriptionRequired && !actor.capabilities.includes('pos.sell.rx')) {
-        throw appError('FORBIDDEN_CAPABILITY', `Prescription required for ${row.name}`);
+      // V4a: prescription items need the capability AND a pharmacy type that
+      // may dispense. canPharmacyAccessMedication is the canonical helper
+      // (utils/medicationAccessControl.js). Shadow mode until PCN rules are
+      // confirmed: warn, allow. Flip POS_RX_PMV_ENFORCE=1 to refuse.
+      if (row.prescriptionRequired) {
+        if (!actor.capabilities.includes('pos.sell.rx')) {
+          throw appError('FORBIDDEN_CAPABILITY', `Prescription required for ${row.name}`);
+        }
+        const allowed = canPharmacyAccessMedication(pharmacyType, {
+          regulatoryClass: null,
+          prescriptionRequired: true,
+          restrictedTo: null,
+        });
+        if (!allowed) {
+          if (process.env.POS_RX_PMV_ENFORCE === '1') {
+            throw appError('FORBIDDEN_CAPABILITY', `This pharmacy type may not dispense ${row.name}`);
+          }
+          console.warn(`POS_RX_PMV_ATTEMPT pharmacy=${pharmacyId} type=${pharmacyType} med=${item.medicationId}`);
+        }
       }
 
       const unitPriceKobo = toKobo(row.price);
       if (unitPriceKobo <= 0) {
         throw appError('VALIDATION_ERROR', `Medication ${item.medicationId} has no price`);
       }
+      // V4b: discount is capability + cap + reason code. The cap comes from
+      // PharmacySetting (default 0 for non-managers); it was already exposed
+      // to the client in actor.limits, enforce it server-side here.
       const lineDiscountKobo = toKobo(item.discount || 0);
-      if (lineDiscountKobo > 0 && !actor.capabilities.includes('pos.discount')) {
-        throw appError('FORBIDDEN_CAPABILITY', 'You cannot apply discounts');
+      if (lineDiscountKobo > 0) {
+        if (!actor.capabilities.includes('pos.discount')) {
+          throw appError('FORBIDDEN_CAPABILITY', 'You cannot apply discounts');
+        }
+        if (!item.reasonCode) {
+          throw appError('VALIDATION_ERROR', 'A reason code is required for a discount');
+        }
+        const pct = unitPriceKobo > 0 ? (lineDiscountKobo / unitPriceKobo) * 100 : 0;
+        if (pct > discountCapPct) {
+          throw appError('FORBIDDEN_CAPABILITY', `Discount exceeds the pharmacy cap of ${discountCapPct}%`);
+        }
       }
       const lineTotalKobo = (unitPriceKobo - lineDiscountKobo) * item.quantity;
       if (lineTotalKobo < 0) {
