@@ -235,7 +235,11 @@ const RULES = [
     action: ACTIONS.DETECTION_BULK_CANCELLATION,
     needs: () => ['recentEvents'],
     evaluate(ctx) {
-      const cancelActions = new Set([ACTIONS.ORDER_CANCELLED, ACTIONS.PHARMACY_ORDER_REJECTED]);
+      const cancelActions = new Set([
+        ACTIONS.PHARMACY_ORDER_CANCELLED,
+        ACTIONS.PHARMACY_ORDER_REJECTED,
+        ACTIONS.ORDER_CANCELLED, // customer-initiated, if it ever reaches a pharmacy feed
+      ]);
       const rows = withinWindow(
         (ctx.recentEvents || []).filter(e => cancelActions.has(e.action)),
         ctx.now, 10 * MIN,

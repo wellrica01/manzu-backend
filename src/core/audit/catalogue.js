@@ -43,6 +43,7 @@ const ACTIONS = {
   PHARMACY_ORDER_ACCEPTED: 'PHARMACY_ORDER_ACCEPTED',
   PHARMACY_ORDER_REJECTED: 'PHARMACY_ORDER_REJECTED',
   PHARMACY_ORDER_FULFILLED: 'PHARMACY_ORDER_FULFILLED',
+  PHARMACY_ORDER_CANCELLED: 'PHARMACY_ORDER_CANCELLED',
 
   // Admin (existing)
   ADMIN_LOGIN: 'ADMIN_LOGIN',
@@ -180,6 +181,7 @@ const REDACT = {
   PHARMACY_ORDER_ACCEPTED:  { before: ['status'], after: ['status'] },
   PHARMACY_ORDER_REJECTED:  { before: ['status'], after: ['status', 'reason'] },
   PHARMACY_ORDER_FULFILLED: { before: ['status'], after: ['status'] },
+  PHARMACY_ORDER_CANCELLED: { before: ['status'], after: ['status', 'reason'] },
 
   // Admin: role and status only.
   ADMIN_LOGIN:   { after:  ['ip', 'userAgent'] },

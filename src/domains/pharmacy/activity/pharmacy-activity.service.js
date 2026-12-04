@@ -82,6 +82,7 @@ const ACTION_META = {
   PHARMACY_ORDER_ACCEPTED:  { sev: 'info',    s: () => 'Order accepted' },
   PHARMACY_ORDER_REJECTED:  { sev: 'warning', s: (a) => `Order rejected${a.reason ? ` · ${a.reason}` : ''}` },
   PHARMACY_ORDER_FULFILLED: { sev: 'info',    s: () => 'Order fulfilled' },
+  PHARMACY_ORDER_CANCELLED: { sev: 'warning', s: (a) => `Order cancelled by pharmacy${a.reason ? ` · ${a.reason}` : ''}` },
 
   // Admin
   ADMIN_LOGIN:   { sev: 'info', s: () => 'Admin signed in' },

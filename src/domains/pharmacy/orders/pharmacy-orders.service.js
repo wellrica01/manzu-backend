@@ -6,6 +6,10 @@
 
 const repository = require('./pharmacy-orders.repository');
 const prisma = require('../../../core/database/prisma');
+const { evaluateInline } = require('../../../core/detection/evaluator');
+const alert = require('../detection/alert.service');
+const { currentActor } = require('../../../core/context/actor-context');
+const { ACTIONS } = require('../../../core/audit/catalogue');
 const { HTTP_STATUS } = require('../../../config/constants');
 
 
@@ -257,9 +261,25 @@ async function fetchOrderById(pharmacyId, orderId) {
   return formattedOrder;
 }
 
-/**
- * Update order status
- */
+// P-12 hook #4: evaluate bulk_cancellation after a cancel/decline action.
+// Called once per request (or once per bulk batch), never per order, so a
+// 10-order bulk cancel delivers one alert. Best-effort; never throws.
+async function runCancellationDetection({ pharmacyId }) {
+  try {
+    const actor = currentActor() || null;
+    const actorCtx = actor && actor.id != null
+      ? { id: actor.id, role: actor.role, label: `user:${actor.id}` }
+      : null;
+    const findings = await evaluateInline(['bulk_cancellation'], {
+      pharmacyId,
+      actor: actorCtx,
+    });
+    if (findings.length > 0) {
+      await alert.deliver(findings, { pharmacyId, actor: actorCtx });
+    }
+  } catch (_) { /* detection is best-effort */ }
+}
+
 /**
  * Update order status
  *
@@ -271,6 +291,7 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
   const refundService = require('../../../services/refundService');
   const { sendOrderRejectionNotification } = require('../../../utils/notifications');
   const { createAuditLog, ENTITY_TYPES } = require('../../../utils/audit-logger');
+  const { ACTIONS } = require('../../../core/audit/catalogue');
 
   const order = await repository.findOrderForUpdate(orderId, pharmacyId);
   if (!order) {
@@ -299,7 +320,7 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
   if (needsAutoRefund) {
     console.log(`⚠️  Pharmacy ${pharmacyId} rejecting PAID order ${orderId} - initiating auto-refund...`);
 
-    return await prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updateData = { status, cancelledAt: new Date(), cancelReason: reason };
       const updatedOrder = await repository.updateOrderStatusWithTransaction(orderId, pharmacyId, updateData, tx);
 
@@ -317,7 +338,7 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
       }, tx);
 
       await createAuditLog({
-        action: 'PHARMACY_ORDER_REJECTED',
+        action: ACTIONS.PHARMACY_ORDER_REJECTED,
         entityType: ENTITY_TYPES.ORDER,
         entityId: orderId,
         // actor is sourced from currentActor() via runWithContext in authenticate
@@ -345,11 +366,14 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
 
       return updatedOrder;
     });
+
+    await runCancellationDetection({ pharmacyId });
+    return updated;
   }
 
   // Unpaid cancel: restock, no refund (mirrors bulk behavior).
   if (status === 'CANCELLED') {
-    return await prisma.$transaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const updatedOrder = await repository.updateOrderStatusWithTransaction(orderId, pharmacyId, {
         status,
         cancelledAt: new Date(),
@@ -361,7 +385,7 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
       }
 
       await createAuditLog({
-        action: 'PHARMACY_ORDER_CANCELLED',
+        action: ACTIONS.PHARMACY_ORDER_CANCELLED,
         entityType: ENTITY_TYPES.ORDER,
         entityId: orderId,
         // actor is sourced from currentActor() via runWithContext in authenticate
@@ -372,6 +396,9 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
 
       return updatedOrder;
     });
+
+    await runCancellationDetection({ pharmacyId });
+    return updated;
   }
 
   // Regular status update (PROCESSING / SHIPPED / DELIVERED / READY_FOR_PICKUP / COMPLETED).
@@ -386,7 +413,7 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
   const updatedOrder = await repository.updateOrderStatus(orderId, updateData);
 
   await createAuditLog({
-    action: status === 'COMPLETED' ? 'PHARMACY_ORDER_FULFILLED' : 'ORDER_UPDATED',
+    action: status === 'COMPLETED' ? ACTIONS.PHARMACY_ORDER_FULFILLED : ACTIONS.ORDER_UPDATED,
     entityType: ENTITY_TYPES.ORDER,
     entityId: orderId,
     before: { status: order.status },
@@ -405,7 +432,7 @@ async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason)
   const refundService = require('../../../services/refundService');
   const { sendOrderRejectionNotification } = require('../../../utils/notifications');
   const { createAuditLog, ENTITY_TYPES } = require('../../../utils/audit-logger');
-  
+
   const results = {
     successful: [],
     failed: []
@@ -478,7 +505,7 @@ async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason)
 
           // Create audit log
           await createAuditLog({
-            action: 'PHARMACY_ORDER_REJECTED',
+            action: ACTIONS.PHARMACY_ORDER_REJECTED,
             entityType: ENTITY_TYPES.ORDER,
             entityId: orderId,
             // actor is sourced from currentActor() via runWithContext in authenticate
@@ -552,6 +579,22 @@ async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason)
             for (const item of order.OrderItem) {
               await repository.restoreStock(item.medicationId, item.pharmacyId, item.quantity, tx);
             }
+
+            // Gap fix: this path wrote no audit event, so bulk_cancellation
+            // could not see it.
+            await createAuditLog({
+              action: ACTIONS.PHARMACY_ORDER_CANCELLED,
+              entityType: ENTITY_TYPES.ORDER,
+              entityId: orderId,
+              details: {
+                pharmacyId,
+                pharmacyName: order.Pharmacy?.name,
+                reason: cancelReason || 'Pharmacy cancelled order (bulk action)',
+                stockRestored: true,
+                bulkAction: true,
+              },
+              tx,
+            }).catch(err => console.warn('Failed to create audit log:', err));
           });
 
           results.successful.push({
@@ -601,7 +644,13 @@ async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason)
   if (results.failed.length > 0) {
     console.log(`❌ Failed orders: ${results.failed.map(r => `${r.orderId} (${r.reason})`).join(', ')}`);
   }
-  
+
+  // One detection call for the whole batch — never per order, or a 10-order
+  // cancel would deliver the same alert ten times.
+  if (status === 'CANCELLED' && results.successful.length > 0) {
+    await runCancellationDetection({ pharmacyId });
+  }
+
   return results;
 }
 
@@ -610,6 +659,7 @@ async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason)
  */
 async function rejectOrder(orderId, pharmacyId, reason) {
   try {
+    const { createAuditLog } = require('../../../utils/audit-logger');
     console.log(`🚫 Pharmacy ${pharmacyId} rejecting order ${orderId}...`);
 
     // Verify order belongs to pharmacy
@@ -648,6 +698,16 @@ async function rejectOrder(orderId, pharmacyId, reason) {
       }
     });
 
+    await createAuditLog({
+      action: ACTIONS.PHARMACY_ORDER_REJECTED,
+      entityType: 'Order',
+      entityId: orderId,
+      details: {
+        pharmacyId,
+        reason: `Rejected by pharmacy: ${reason}`,
+      },
+    }).catch(err => console.warn('Failed to create audit log:', err));
+
     console.log(`✅ Order ${orderId} cancelled`);
 
     // Trigger automatic refund if order was paid
@@ -669,6 +729,7 @@ async function rejectOrder(orderId, pharmacyId, reason) {
       console.log(`⚠️  Order ${orderId} was not paid, no refund needed`);
     }
 
+    await runCancellationDetection({ pharmacyId });
     return order;
 
   } catch (error) {
