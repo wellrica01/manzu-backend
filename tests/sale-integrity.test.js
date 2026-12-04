@@ -22,6 +22,11 @@ jest.mock('../src/domains/pharmacy/detection/alert.service', () => ({
 
 jest.mock('../src/core/database/prisma', () => ({
   $transaction: jest.fn(async (fn) => fn({})),
+  pharmacy: { findUnique: jest.fn(async () => ({ pharmacyType: 'COMMUNITY' })) },
+}));
+
+jest.mock('../src/domains/pharmacy/settings/settings.service', () => ({
+  getSettings: jest.fn(async () => ({ discountCapPct: 0 })),
 }));
 
 jest.mock('../src/domains/pharmacy/sales/pharmacy-sales.repository', () => ({
