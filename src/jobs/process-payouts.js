@@ -42,9 +42,11 @@ async function processDailyPayouts() {
       console.log(`   Orders: ${orders.length}, Amount: ₦${totalAmount.toFixed(2)}`);
 
       try {
-        // Check if pharmacy has banking setup
-        if (!pharmacy.recipientCode) {
-          console.log(`   ⚠️  No banking setup - skipping`);
+        // P-08 hold: consult the effective recipient, not recipientCode.
+        const { getEffectiveRecipient } = require('../domains/pharmacy/banking/pharmacy-banking.service');
+        const effective = await getEffectiveRecipient(pharmacy.id);
+        if (effective.held || !effective.recipientCode) {
+          console.log(`   ⚠️  Payout held (${effective.held ? 'bank change in REVIEW' : 'no banking setup'}) - skipping`);
           pharmaciesWithoutBanking.push({
             id: pharmacy.id,
             name: pharmacy.name,

@@ -568,14 +568,6 @@ async function activateDueChanges() {
 // getEffectiveRecipient - the only function the payout paths should call
 // ---------------------------------------------------------------------------
 
-/**
- * The recipient code a payout should pay to right now.
- * Lazily activates a due change first, so correctness does not depend on the
- * cron having run. Returns:
- *   { recipientCode: string|null, bankReviewRequired: boolean, held: boolean }
- * held=true means "bank destination in REVIEW and no active destination" - the
- * caller should skip the payout and emit PAYOUT_HELD.
- */
 async function getEffectiveRecipient(pharmacyId) {
   // Cheap fast path: is there a due PENDING?
   const due = await repository.findDueBankChanges();
@@ -592,6 +584,29 @@ async function getEffectiveRecipient(pharmacyId) {
     bankReviewRequired: active.bankReviewRequired,
     held,
   };
+}
+
+// P-12 hook #6: payout_risk. Called by the payout paths after they write
+// PAYOUT_INITIATED or PAYOUT_HELD. Best-effort; never throws.
+async function runPayoutRiskDetection({ pharmacyId, action, bankChangePending, bankChangeInReview }) {
+  try {
+    const { evaluateInline } = require('../../../core/detection/evaluator');
+    const alert = require('../detection/alert.service');
+    const findings = await evaluateInline(['payout_risk'], {
+      pharmacyId,
+      event: {
+        action,
+        occurredAt: new Date(),
+        payload: {
+          bankChangePending: Boolean(bankChangePending),
+          bankChangeInReview: Boolean(bankChangeInReview),
+        },
+      },
+    });
+    if (findings.length > 0) {
+      await alert.deliver(findings, { pharmacyId, actor: null });
+    }
+  } catch (_) { /* detection is best-effort */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -714,6 +729,7 @@ module.exports = {
   getBankingStatus,
   verifyBankAccount,
   getNigerianBanks,
+  runPayoutRiskDetection,
   // admin (Doc 3 will route)
   activateBankChangeNow,
   markReview,

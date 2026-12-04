@@ -10,19 +10,36 @@ const axios = require('axios');
 const { v4: uuidv4 } = require('uuid');
 const { createAuditLog } = require('../../../utils/audit-logger');
 const { reportError, ErrorCategory } = require('../../../utils/error-reporter');
+const { ACTIONS } = require('../../../core/audit/catalogue');
+const { evaluateInline } = require('../../../core/detection/evaluator');
+const alert = require('../detection/alert.service');
+const { getEffectiveRecipient, runPayoutRiskDetection } = require('../banking/pharmacy-banking.service');
+const bankingRepo = require('../banking/pharmacy-banking.repository');
 
-// Audit actions for payouts
+// Legacy alias kept so other call sites in this file keep working unchanged.
 const AUDIT_ACTIONS = {
-  PAYOUT_INITIATED: 'PAYOUT_INITIATED',
-  PAYOUT_COMPLETED: 'PAYOUT_COMPLETED',
-  PAYOUT_FAILED: 'PAYOUT_FAILED',
-  PAYOUT_RETRIED: 'PAYOUT_RETRIED',
+  PAYOUT_INITIATED: ACTIONS.PAYOUT_INITIATED,
+  PAYOUT_COMPLETED: ACTIONS.PAYOUT_COMPLETED,
+  PAYOUT_FAILED: ACTIONS.PAYOUT_FAILED,
+  PAYOUT_RETRIED: ACTIONS.PAYOUT_RETRIED,
 };
 
 const ENTITY_TYPES = {
   PAYOUT: 'Payout',
   ORDER: 'Order',
 };
+
+
+// P-12 hook #6: payout_risk. Fires when a payout is initiated or held while a
+// bank change is pending or in REVIEW. Best-effort; never blocks the payout.
+async function runPayoutDetection({ pharmacyId, event }) {
+  try {
+    const findings = await evaluateInline(['payout_risk'], { pharmacyId, event });
+    if (findings.length > 0) {
+      await alert.deliver(findings, { pharmacyId, actor: null });
+    }
+  } catch (_) { /* detection is best-effort */ }
+}
 
 /**
  * Initiate Paystack transfer
@@ -80,7 +97,6 @@ async function processBatchPayout(pharmacyId, orderIds) {
     select: {
       id: true,
       name: true,
-      recipientCode: true,
     },
   });
 
@@ -88,9 +104,33 @@ async function processBatchPayout(pharmacyId, orderIds) {
     throw new Error(`Pharmacy ${pharmacyId} not found`);
   }
 
-  if (!pharmacy.recipientCode) {
-    const error = new Error(`Pharmacy ${pharmacy.name} has no banking setup`);
-    console.error(error.message);
+  // P-08 hold: never pay to a destination that is mid-change without going
+  // through getEffectiveRecipient. held=true (REVIEW, no active) skips the
+  // payout entirely and is visible as PAYOUT_HELD.
+  const effective = await getEffectiveRecipient(pharmacyId);
+  const openChange = await bankingRepo.findOpenBankChange(pharmacyId);
+  const bankChangePending = Boolean(openChange);
+
+  if (effective.held || !effective.recipientCode) {
+    const reason = effective.held ? 'bank_change_review' : 'no_banking_setup';
+    console.error(`Pharmacy ${pharmacy.name} payout held: ${reason}`);
+    try {
+      await createAuditLog({
+        action: ACTIONS.PAYOUT_HELD,
+        entityType: ENTITY_TYPES.PAYOUT,
+        pharmacyId,
+        details: { pharmacyId, reason, bankChangePending },
+      });
+    } catch (_) { /* best effort */ }
+
+    await runPayoutRiskDetection({
+      pharmacyId,
+      action: ACTIONS.PAYOUT_HELD,
+      bankChangePending,
+      bankChangeInReview: effective.bankReviewRequired,
+    });
+
+    // Report to admin
     
     // Report to admin
     reportError(error, {
@@ -153,6 +193,8 @@ async function processBatchPayout(pharmacyId, orderIds) {
       entityId: payout.id,
       details: {
         pharmacyId,
+        bankChangePending,
+        bankChangeInReview: effective.bankReviewRequired,
         pharmacyName: pharmacy.name,
         amount: totalAmount.toString(),
         orderCount: orderIds.length,
@@ -164,9 +206,17 @@ async function processBatchPayout(pharmacyId, orderIds) {
     return payout;
   });
 
+    await runPayoutRiskDetection({
+    pharmacyId,
+    action: ACTIONS.PAYOUT_INITIATED,
+    bankChangePending,
+    bankChangeInReview: effective.bankReviewRequired,
+  });
+
+
   // Initiate Paystack transfer (outside transaction to avoid long locks)
   const transfer = await initiatePaystackTransfer(
-    pharmacy.recipientCode,
+    effective.recipientCode,
     totalAmount,
     payoutReference,
     `Payout for ${orders.length} order(s) - ${pharmacy.name}`
@@ -357,7 +407,6 @@ async function retryFailedPayout(payoutId) {
     include: {
       Pharmacy: {
         select: {
-          recipientCode: true,
           name: true,
         },
       },
@@ -372,8 +421,29 @@ async function retryFailedPayout(payoutId) {
     throw new Error('Only failed payouts can be retried');
   }
 
-  if (!payout.Pharmacy.recipientCode) {
-    throw new Error('Pharmacy has no banking setup');
+  // P-08 hold: a retry during a bank change is exactly the window to protect.
+  const effective = await getEffectiveRecipient(payout.pharmacyId);
+  const openChange = await bankingRepo.findOpenBankChange(payout.pharmacyId);
+  const bankChangePending = Boolean(openChange);
+
+  if (effective.held || !effective.recipientCode) {
+    const reason = effective.held ? 'bank_change_review' : 'no_banking_setup';
+    await createAuditLog({
+      action: ACTIONS.PAYOUT_HELD,
+      entityType: ENTITY_TYPES.PAYOUT,
+      entityId: payoutId,
+      pharmacyId: payout.pharmacyId,
+      details: { pharmacyId: payout.pharmacyId, reason, retry: true, bankChangePending },
+    }).catch(() => {});
+
+    await runPayoutRiskDetection({
+      pharmacyId: payout.pharmacyId,
+      action: ACTIONS.PAYOUT_HELD,
+      bankChangePending,
+      bankChangeInReview: effective.bankReviewRequired,
+    });
+
+    throw new Error('Payout held: bank destination change in progress');
   }
 
   // Create new reference for retry
@@ -381,7 +451,7 @@ async function retryFailedPayout(payoutId) {
 
   // Initiate transfer
   const transfer = await initiatePaystackTransfer(
-    payout.Pharmacy.recipientCode,
+    effective.recipientCode,
     payout.amount,
     retryReference,
     `Retry: ${payout.Pharmacy.name}`
