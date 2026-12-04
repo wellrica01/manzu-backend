@@ -1,39 +1,50 @@
 /**
- * P-08: banking routes are mounted, gated, and shape responses.
+ * P-08: banking routes are mounted (router-direct smoke).
  *
- * This is the P-13c lesson #2 canary for the banking block: a router-direct
- * test that mounts `src/routes/pharmacy` and calls the four banking routes.
- * If a future refactor unmounts the block (bad merge, route-prefix change),
- * this test returns 404 and fails loudly, which route-policy.test.js cannot
- * do (it reads source text, not the live router).
+ * A router-direct test that mounts `src/routes/pharmacy` and calls the banking
+ * routes. If a future refactor unmounts the block (bad merge, route-prefix
+ * change), this test returns 404 and fails loudly, which route-policy.test.js
+ * cannot do (it reads source text, not the live router).
  *
  * The full createApp() path is deliberately not used: it loads prescription,
  * cart, and checkout routers, which pull in ESM-only packages (file-type,
- * parse5 via isomorphic-dompurify) that Jest 29 cannot resolve. The settings
- * smoke test faced the same constraint and mounted the router directly. See
- * route-module-load.test.js for the createApp()-equivalence that covers file
- * loading without these packages.
+ * parse5 via isomorphic-dompurify) that Jest 29 cannot resolve. See
+ * route-module-load.test.js for createApp()-equivalence coverage.
+ *
+ * Auth/capability/step-up are mocked as plain object literals (no
+ * jest.requireActual) so the handlers are reached and body validation runs.
+ * This is the same shape used by devices-routes, pharmacy-activity-route,
+ * pharmacy-medications-* and pharmacy-sales-* and is the template for the
+ * cross-pharmacy isolation test (V13).
+ *
+ * Step-up ENFORCEMENT is covered separately in
+ * tests/pharmacy-banking-stepup.test.js, which uses the real requireStepUp.
  */
 
 jest.mock('expo-server-sdk', () => ({
   Expo: class Expo { sendPushNotificationsAsync() { return Promise.resolve({}); } },
 }));
 
+jest.mock('../src/middleware/auth', () => ({
+  authenticatePharmacy: (req, _res, next) => {
+    req.user = { userId: 1, pharmacyId: 7, role: 'MANAGER', sid: 'sess-1' };
+    next();
+  },
+  authorizeRoles: () => (_req, _res, next) => next(),
+}));
+
+jest.mock('../src/core/authz/require-capability', () => ({
+  requireCapability: () => (_req, _res, next) => next(),
+  requireAnyCapability: () => (_req, _res, next) => next(),
+  modeFor: () => 'enforce',
+}));
+
+jest.mock('../src/core/authz/require-stepup', () => ({
+  requireStepUp: () => (_req, _res, next) => next(),
+}));
+
 const express = require('express');
 const request = require('supertest');
-
-// Mock auth at the middleware layer so we do not need real JWTs.
-jest.mock('../src/middleware/auth', () => {
-  const actual = jest.requireActual('../src/middleware/auth');
-  return {
-    ...actual,
-    authenticatePharmacy: (req, res, next) => {
-      req.user = { userId: 1, pharmacyId: 7, role: 'MANAGER', sid: 'sess-1' };
-      next();
-    },
-  };
-});
-
 const router = require('../src/routes/pharmacy');
 
 function makeApp() {
@@ -46,9 +57,9 @@ function makeApp() {
 describe('P-08 smoke: banking routes are mounted', () => {
   const app = makeApp();
 
-  // The point of these three: if a route were unmounted, the response would be
-  // 404. Any non-404 means the handler ran, and the handler will 400 on a
-  // missing body. That proves registration.
+  // If a route were unmounted the response would be 404. Any non-404 means the
+  // handler ran, and these handlers 400 on a missing body. That proves
+  // registration without depending on the full createApp() chain.
 
   test('POST /api/pharmacy/banking/setup with empty body returns 400, not 404', async () => {
     const res = await request(app).post('/api/pharmacy/banking/setup').send({});
@@ -76,49 +87,5 @@ describe('P-08 smoke: banking routes are mounted', () => {
   test('GET /api/pharmacy/banking/banks is mounted (not 404)', async () => {
     const res = await request(app).get('/api/pharmacy/banking/banks');
     expect(res.status).not.toBe(404);
-  });
-});
-
-describe('P-08 smoke: SEC_STEPUP_ENFORCE=enforce blocks without header', () => {
-  const OLD_ENV = { ...process.env };
-
-  beforeAll(() => {
-    process.env.SEC_STEPUP_ENFORCE = 'enforce';
-    // Fresh router require inside this block so the middleware reads new env.
-    jest.resetModules();
-    jest.mock('expo-server-sdk', () => ({
-      Expo: class Expo { sendPushNotificationsAsync() { return Promise.resolve({}); } },
-    }));
-    jest.mock('../src/middleware/auth', () => {
-      const actual = jest.requireActual('../src/middleware/auth');
-      return {
-        ...actual,
-        authenticatePharmacy: (req, res, next) => {
-          req.user = { userId: 1, pharmacyId: 7, role: 'MANAGER', sid: 'sess-1' };
-          next();
-        },
-      };
-    });
-  });
-
-  afterAll(() => {
-    process.env = OLD_ENV;
-    jest.resetModules();
-  });
-
-  test('POST /banking/setup without X-Step-Up returns 403 STEP_UP_REQUIRED', async () => {
-    const express = require('express');
-    const request = require('supertest');
-    const freshRouter = require('../src/routes/pharmacy');
-    const app = express();
-    app.use(express.json());
-    app.use('/api/pharmacy', freshRouter);
-
-    const res = await request(app)
-      .post('/api/pharmacy/banking/setup')
-      .send({ accountNumber: '1234567890', bankCode: '011', bankName: 'First Bank' });
-
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe('STEP_UP_REQUIRED');
   });
 });
