@@ -3,6 +3,7 @@ process.env.JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
 
 const mockAuditFindMany = jest.fn();
 const mockAuditCreate = jest.fn();
+const mockAuditFindFirst = jest.fn();
 
 jest.mock('../src/middleware/auth', () => ({
   authenticatePharmacy: (req, _res, next) => {
@@ -21,7 +22,11 @@ jest.mock('../src/core/authz/require-capability', () => ({
 }));
 
 jest.mock('../src/core/database/prisma', () => ({
-  auditEvent: { findMany: mockAuditFindMany, create: mockAuditCreate },
+  auditEvent: {
+    findMany: mockAuditFindMany,
+    create: mockAuditCreate,
+    findFirst: mockAuditFindFirst,
+  },
 }));
 
 const express = require('express');
@@ -36,6 +41,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAuditFindMany.mockResolvedValue([]);
   mockAuditCreate.mockResolvedValue({ id: BigInt(1) });
+  // V13k: reportEvent now scopes the target to { id, pharmacyId }; default a hit.
+  mockAuditFindFirst.mockReset().mockResolvedValue({ id: BigInt('123') });
 });
 
 test('GET / — returns items + nextCursor, calls findMany with take limit+1', async () => {
