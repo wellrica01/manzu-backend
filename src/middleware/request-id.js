@@ -16,6 +16,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { runWithContext } = require('../core/context/actor-context');
+const { clientMustUpdate, isVersionBypassed } = require('./client-version');
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_VERSION = /^[0-9A-Za-z._-]{1,32}$/;
@@ -47,6 +48,19 @@ function requestId(req, res, next) {
     deviceId,
     minAppVersion: MIN_APP_VERSION,
   };
+  // V10 (Doc 1 F7): refuse outdated clients on gated routes. Auth surface
+  // is bypassed so the user can still sign in and be guided to update.
+  // Absent header is allowed through unless REQUIRE_APP_VERSION=1 (the
+  // retirement step for pre-header builds — a deliberate env flip).
+  if (!isVersionBypassed(req.path) && clientMustUpdate(appVersion, MIN_APP_VERSION)) {
+    const info = require('../core/errors/codes').codeInfo('APP_UPDATE_REQUIRED');
+    return res.status(info.status).json({
+      error: 'APP_UPDATE_REQUIRED',
+      message: info.message,
+      minAppVersion: MIN_APP_VERSION,
+      requestId: id,
+    });
+  }
 
   // Seed the context now with the id and client meta. The session guard will
   // re-enter runWithContext with the actor; because runWithContext never

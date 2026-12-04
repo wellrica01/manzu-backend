@@ -12,6 +12,11 @@ const CODES = {
   ACCOUNT_SUSPENDED:    { status: 403, message: 'This account is suspended.' },
   PHARMACY_SUSPENDED:   { status: 403, message: 'This pharmacy is not currently active.' },
   PHARMACY_CLOSED:       { status: 403, message: 'This pharmacy has been closed.' },
+  // Client contract (Doc 1 F7 / handover V10): the app build is below the
+  // minimum this backend supports. Emitted when a gated route is called
+  // with an X-App-Version below MIN_APP_VERSION. Login / refresh / me are
+  // exempt so the user can still authenticate and learn they must update.
+  APP_UPDATE_REQUIRED:  { status: 426, message: 'Please update the app to continue.' },
   PIN_CHANGE_REQUIRED:  { status: 403, message: 'You must set a new PIN before continuing.' },
 
   // Capability / step-up (FND-04, FND-08)
