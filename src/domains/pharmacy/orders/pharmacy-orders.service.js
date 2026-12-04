@@ -11,6 +11,7 @@ const alert = require('../detection/alert.service');
 const { currentActor } = require('../../../core/context/actor-context');
 const { ACTIONS } = require('../../../core/audit/catalogue');
 const { HTTP_STATUS } = require('../../../config/constants');
+const { maskOrderContact } = require('./order-contact');
 
 
 /**
@@ -65,7 +66,7 @@ function assertValidTransition(order, newStatus) {
 /**
  * Fetch orders for a pharmacy with filters and pagination
  */
-async function fetchOrders(pharmacyId, { page = 1, limit = 20, search = '', status = '', date = '', deliveryMethod = '' } = {}) {
+async function fetchOrders(pharmacyId, { page = 1, limit = 20, search = '', status = '', date = '', deliveryMethod = '', capabilities = [] } = {}) {
   const skip = (page - 1) * limit;
 
   const baseWhere = {
@@ -109,7 +110,9 @@ async function fetchOrders(pharmacyId, { page = 1, limit = 20, search = '', stat
     allPharmacyOrderIds.map((o, index) => [o.id, index + 1])
   );
 
-  // Format orders with enhanced medication info
+  // Format orders with enhanced medication info. Contact is masked unless
+  // the caller holds orders.contact.reveal (Doc 2 §3.3).
+  const reveal = Array.isArray(capabilities) && capabilities.includes('orders.contact.reveal');
   const formattedOrders = orders.map(order => ({
     id: order.id,
     sn: orderPositionMap.get(order.id),
@@ -163,7 +166,7 @@ async function fetchOrders(pharmacyId, { page = 1, limit = 20, search = '', stat
           price: item.price,
         };
       }),
-  }));
+  })).map(o => (reveal ? o : maskOrderContact(o)));
 
   return {
     orders: formattedOrders,
@@ -174,7 +177,7 @@ async function fetchOrders(pharmacyId, { page = 1, limit = 20, search = '', stat
 /**
  * Fetch single order by ID
  */
-async function fetchOrderById(pharmacyId, orderId) {
+async function fetchOrderById(pharmacyId, orderId, capabilities = []) {
   const order = await repository.findOrderById(pharmacyId, orderId);
 
   if (!order) {
@@ -258,7 +261,8 @@ async function fetchOrderById(pharmacyId, orderId) {
     pharmacy: order.OrderItem[0]?.MedicationAvailability?.Pharmacy || null,
   };
 
-  return formattedOrder;
+  const reveal = Array.isArray(capabilities) && capabilities.includes('orders.contact.reveal');
+  return reveal ? formattedOrder : maskOrderContact(formattedOrder);
 }
 
 // P-12 hook #4: evaluate bulk_cancellation after a cancel/decline action.

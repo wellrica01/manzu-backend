@@ -432,6 +432,7 @@ router.get('/orders', authenticatePharmacy, requireCapability('orders.view', { t
       status: value.status,
       date: value.date,
       deliveryMethod: value.deliveryMethod,
+      capabilities: req.user.capabilities || [],
     });
 
     res.status(200).json(result);
@@ -498,7 +499,8 @@ router.get('/orders/:orderId', authenticatePharmacy, requireCapability('orders.v
     // Fetch order using service
     const order = await pharmacyOrdersService.fetchOrderById(
       req.user.pharmacyId, 
-      Number(orderId)
+      Number(orderId),
+      req.user.capabilities || []
     );
     
     res.status(200).json(order);
@@ -559,6 +561,61 @@ router.patch('/orders/:orderId', authenticatePharmacy, async (req, res) => {
   }
 });
 
+
+// POST /api/pharmacy/orders/:orderId/reveal-contact
+// Doc 2 §3.3 / P-D3. Returns full contact for one order the pharmacy owns.
+// Rate class `read` (30-60/min) is the anti-harvesting brake; the
+// contact_harvesting detection rule backs it up at 30/hour.
+router.post(
+  '/orders/:orderId/reveal-contact',
+  requireCapability('orders.contact.reveal'),
+  async (req, res, next) => {
+    try {
+      const order = await ordersService.fetchOrderById(
+        req.user.pharmacyId,
+        Number(req.params.orderId),
+        ['orders.contact.reveal'], // always full for this path
+      );
+      if (!order) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Order not found' });
+      }
+
+      const { ACTIONS } = require('../core/audit/catalogue');
+      const { createAuditLog } = require('../utils/audit-logger');
+      await createAuditLog({
+        action: ACTIONS.ORDER_CONTACT_REVEALED,
+        entityType: 'Order',
+        entityId: order.id,
+        pharmacyId: req.user.pharmacyId,
+        details: { orderId: order.id, field: 'phone,email,address' },
+      }).catch(() => {});
+
+      try {
+        const { evaluateInline } = require('../core/detection/evaluator');
+        const alert = require('../domains/pharmacy/detection/alert.service');
+        const findings = await evaluateInline(['contact_harvesting'], {
+          pharmacyId: req.user.pharmacyId,
+          actor: { id: req.user.userId, role: req.user.role, label: `user:${req.user.userId}` },
+        });
+        if (findings.length > 0) {
+          await alert.deliver(findings, {
+            pharmacyId: req.user.pharmacyId,
+            actor: { id: req.user.userId, role: req.user.role, label: `user:${req.user.userId}` },
+          });
+        }
+      } catch (_) { /* detection is best-effort */ }
+
+      return res.json({
+        orderId: order.id,
+        phone: order.phone,
+        email: order.email,
+        address: order.address,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // GET /pharmacy/medications/catalog - NEW unified endpoint
 router.get('/medications/catalog', authenticatePharmacy, requireCapability('inventory.view', { tier: 'T0', rate: 'read' }), async (req, res) => {
