@@ -21,6 +21,8 @@ const { evaluateInline } = require('../../../core/detection/evaluator');
 const alert = require('../../../domains/pharmacy/detection/alert.service');
 const { ACTIONS } = require('../../../core/audit/catalogue');
 const { createHash } = require('crypto');
+const { isWithinOperatingHours } = require('../../pharmacy/profile/operating-hours');
+const settingsService = require('../../pharmacy/settings/settings.service');
 
 // A real bcrypt hash with the same cost factor as production PINs.
 // The dummy compare makes an unknown email take the same time as a known
@@ -265,6 +267,44 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
       console.error('PIN hash upgrade failed (login still succeeds):', { message: upgradeErr.message });
     }
   }
+
+    // P-12 hook #8: off_hours. Runs only after credentials are verified, so an
+  // off-hours block cannot be used to learn whether an account exists.
+  try {
+    const settings = await settingsService.getSettings(user.pharmacyId);
+    const { open } = await isWithinOperatingHours(user.pharmacyId);
+    const offHours = !open;
+    if (offHours) {
+      await evaluateInline(['off_hours'], {
+        pharmacyId: user.pharmacyId,
+        actor: { id: user.id, role: user.role, label: `user:${user.id}` },
+        settings: {
+          offHours: true,
+          staffOpeningHoursOnly: Boolean(settings && settings.staffOpeningHoursOnly),
+        },
+      }).then(async (findings) => {
+        if (findings.length > 0) {
+          await alert.deliver(findings, {
+            pharmacyId: user.pharmacyId,
+            actor: { id: user.id, role: user.role, label: `user:${user.id}` },
+          });
+        }
+      });
+
+      const blockStaff = settings && settings.staffOpeningHoursOnly &&
+        (user.role === 'STAFF' || user.role === 'TECHNICIAN');
+      if (blockStaff) {
+        const blockErr = new Error('Sign-in outside operating hours is not allowed for your role.');
+        blockErr.status = 403;
+        blockErr.code = 'OUTSIDE_OPERATING_HOURS';
+        throw blockErr;
+      }
+    }
+  } catch (err) {
+    if (err && err.code === 'OUTSIDE_OPERATING_HOURS') throw err;
+    // Detection / settings read is best-effort; never block a valid login.
+  }
+
   console.log('User authenticated with PIN:', { userId: user.id, pharmacyId: user.pharmacyId });
 
   // P-12 hook #5: dormant_wakeup. user.lastLoginAt is the pre-login value;

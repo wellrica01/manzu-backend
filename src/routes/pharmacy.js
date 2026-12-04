@@ -1139,6 +1139,12 @@ router.post('/operating-hours', authenticatePharmacy, authorizeRoles('MANAGER'),
       }
     });
 
+    // P-12 hook #8: hours changed, drop the cached open/closed state.
+    try {
+      require('../domains/pharmacy/profile/operating-hours').invalidate(req.user.pharmacyId);
+    } catch (_) { /* best-effort */ }
+
+
     const updatedHours = await prisma.operatingHour.findMany({
       where: { pharmacyId: req.user.pharmacyId },
       orderBy: { dayOfWeek: 'asc' }

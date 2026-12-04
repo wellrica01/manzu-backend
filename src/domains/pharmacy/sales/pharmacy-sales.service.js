@@ -19,6 +19,8 @@ const { ACTIONS } = require('../../../core/audit/catalogue');
 const { evaluateInline } = require('../../../core/detection/evaluator');
 const alert = require('../detection/alert.service');
 const { CODES } = require('../../../core/errors/codes');
+const { isWithinOperatingHours } = require('../profile/operating-hours');
+const settingsService = require('../settings/settings.service');
 
 function appError(code, message, details) {
   const info = CODES[code] || CODES.SERVER_ERROR;
@@ -47,7 +49,7 @@ async function recordSale({ actor, pharmacyId, payload, idempotencyKey }) {
   const cashierId = actor.id;
   const requestHash = idempotencyKey ? hashRequest(payload) : null;
 
-  return prisma.$transaction(async (tx) => {
+    const saleResult = await prisma.$transaction(async (tx) => {
     // 1. Idempotency check (only if a key was sent)
     if (idempotencyKey) {
       const existing = await repo.findSaleByIdempotencyKey(tx, pharmacyId, cashierId, idempotencyKey);
@@ -218,6 +220,32 @@ async function recordSale({ actor, pharmacyId, payload, idempotencyKey }) {
     }
     throw err;
   });
+
+  // P-12 hook #8: off_hours notice on a sale. Notice only — a sale is not
+  // blocked off-hours (blocking mid-transaction is worse than an alert); the
+  // manager sees it in the feed.
+  try {
+    const { open } = await isWithinOperatingHours(pharmacyId);
+    if (!open) {
+      const settings = await settingsService.getSettings(pharmacyId);
+      const findings = await evaluateInline(['off_hours'], {
+        pharmacyId,
+        actor: actor ? { id: actor.id, role: actor.role, label: `user:${actor.id}` } : null,
+        settings: {
+          offHours: true,
+          staffOpeningHoursOnly: Boolean(settings && settings.staffOpeningHoursOnly),
+        },
+      });
+      if (findings.length > 0) {
+        await alert.deliver(findings, {
+          pharmacyId,
+          actor: actor ? { id: actor.id, role: actor.role, label: `user:${actor.id}` } : null,
+        });
+      }
+    }
+  } catch (_) { /* detection is best-effort */ }
+
+  return saleResult;
 }
 
 
