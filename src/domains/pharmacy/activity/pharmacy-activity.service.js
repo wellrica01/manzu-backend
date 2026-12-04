@@ -434,6 +434,28 @@ async function reportEvent({ actor, pharmacyId, targetEventId, note }) {
     err.code = 'FORBIDDEN_CAPABILITY';
     throw err;
   }
+  // V13k: the target event must belong to the caller pharmacy, or we would
+  // let one pharmacy attach a 'reported' row to another pharmacy's event id.
+  // Bad/non-numeric id => 404, never a 500 from BigInt().
+  let targetBig;
+  try { targetBig = BigInt(targetEventId); } catch (_) { targetBig = null; }
+  if (targetBig === null) {
+    const err = new Error('Event not found');
+    err.code = 'NOT_FOUND';
+    err.status = 404;
+    throw err;
+  }
+  const target = await prisma.auditEvent.findFirst({
+    where: { id: targetBig, pharmacyId },
+    select: { id: true },
+  });
+  if (!target) {
+    const err = new Error('Event not found');
+    err.code = 'NOT_FOUND';
+    err.status = 404;
+    throw err;
+  }
+
   await prisma.auditEvent.create({
     data: {
       kind: 'security',
