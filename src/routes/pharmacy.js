@@ -571,10 +571,11 @@ router.patch('/orders/:orderId', authenticatePharmacy, requireCapability('orders
 // contact_harvesting detection rule backs it up at 30/hour.
 router.post(
   '/orders/:orderId/reveal-contact',
-  requireCapability('orders.contact.reveal'),
+  authenticatePharmacy,
+  requireCapability('orders.contact.reveal', { tier: 'T0', rate: 'read' }),
   async (req, res, next) => {
     try {
-      const order = await ordersService.fetchOrderById(
+      const order = await pharmacyOrdersService.fetchOrderById(
         req.user.pharmacyId,
         Number(req.params.orderId),
         ['orders.contact.reveal'], // always full for this path
@@ -615,6 +616,9 @@ router.post(
         address: order.address,
       });
     } catch (err) {
+      if (err && err.status === 404) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Order not found' });
+      }
       next(err);
     }
   },
