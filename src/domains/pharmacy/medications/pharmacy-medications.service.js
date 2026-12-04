@@ -9,6 +9,8 @@ const { formatPackSizeUnit, formatPerUnitType, formatStrengthUnit } = require('.
 const { getPharmacyAccessInfo, canPharmacyAccessMedication } = require('../../../utils/medicationAccessControl');
 const { buildMedicationWhereClause } = require('../../../utils/medicationAccessControl');
 const { createAuditLog } = require('../../../utils/audit-logger');
+const { evaluateInline } = require('../../../core/detection/evaluator');
+const alert = require('../detection/alert.service');
 const { ACTIONS } = require('../../../core/audit/catalogue');
 const { CODES } = require('../../../core/errors/codes');
 const prisma = require('../../../core/database/prisma');
@@ -279,6 +281,29 @@ async function fetchMedications(pharmacyId, options = {}) {
   });
 }
 
+
+
+// P-12 hook #3: evaluate inventory detection rules after the transaction
+// commits. Best-effort; never throws into the caller and never rolls back
+// the inventory write it observes.
+async function runInventoryDetection(ruleIds, { pharmacyId, actor, event }) {
+  try {
+    const settings = await prisma.pharmacySetting.findUnique({ where: { pharmacyId } });
+    const findings = await evaluateInline(ruleIds, {
+      pharmacyId,
+      actor: actor ? { id: actor.id, role: actor.role, label: `user:${actor.id}` } : null,
+      settings: settings || null,
+      event,
+    });
+    if (findings.length > 0) {
+      await alert.deliver(findings, {
+        pharmacyId,
+        actor: actor ? { id: actor.id, role: actor.role, label: `user:${actor.id}` } : null,
+      });
+    }
+  } catch (_) { /* detection is best-effort */ }
+}
+
 // P-10: delta-aware. Old callers send an absolute `stock`. The server reads
 // the current value under lock, computes the delta, and writes the same
 // StockAdjustment row the explicit receive/adjust routes write. The old API
@@ -306,7 +331,7 @@ async function updateOrCreateMedication({
   // route always passes an actor.
   const effectiveActor = actor || { id: null, role: 'MANAGER', capabilities: [] };
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
     const beforeStock = row ? (row.stock ?? 0) : 0;
     const isNew = !row;
@@ -441,6 +466,42 @@ async function updateOrCreateMedication({
       priceChange: priceResult,
     };
   });
+
+  const detectionActor = effectiveActor && effectiveActor.id != null ? effectiveActor : null;
+
+  if (result.priceChange) {
+    await runInventoryDetection(['price_manipulation'], {
+      pharmacyId,
+      actor: detectionActor,
+      event: {
+        action: ACTIONS.INVENTORY_PRICE_CHANGED,
+        occurredAt: new Date(),
+        payload: {
+          medicationId: result.medicationId,
+          oldPrice: result.priceChange.oldPrice,
+          newPrice: result.priceChange.newPrice,
+        },
+      },
+    });
+  }
+
+  if (result.stockChange && result.stockChange.delta < 0 && !result.stockChange.skipped) {
+    await runInventoryDetection(['stock_shrinkage'], {
+      pharmacyId,
+      actor: detectionActor,
+      event: {
+        action: ACTIONS.INVENTORY_ADJUSTED,
+        occurredAt: new Date(),
+        payload: {
+          medicationId: result.medicationId,
+          delta: result.stockChange.delta,
+          reasonCode: 'COUNT_CORRECTION',
+        },
+      },
+    });
+  }
+
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -548,7 +609,7 @@ async function adjustStock({ actor, pharmacyId, medicationId, delta, reasonCode,
     throw appError('VALIDATION_ERROR', 'A note is required when the reason is OTHER.');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
     if (!row) throw appError('NOT_FOUND', 'Medication not in inventory.');
 
@@ -618,6 +679,20 @@ async function adjustStock({ actor, pharmacyId, medicationId, delta, reasonCode,
 
     return { adjustment, stockAfter: after };
   });
+
+  if (delta < 0) {
+    await runInventoryDetection(['stock_shrinkage'], {
+      pharmacyId,
+      actor: actor && actor.id != null ? actor : null,
+      event: {
+        action: ACTIONS.INVENTORY_ADJUSTED,
+        occurredAt: new Date(),
+        payload: { medicationId, delta, reasonCode },
+      },
+    });
+  }
+
+  return result;
 }
 
 // Manager confirms a PENDING_APPROVAL adjustment. Re-locks the row so the
@@ -686,7 +761,7 @@ async function changePrice({ actor, pharmacyId, medicationId, newPrice, reason }
     throw appError('VALIDATION_ERROR', 'A reason is required for price changes.');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const row = await repository.findInventoryRowForUpdate(tx, pharmacyId, medicationId);
     if (!row) throw appError('NOT_FOUND', 'Medication not in inventory.');
     const oldPrice = row.price ?? 0;
@@ -713,6 +788,22 @@ async function changePrice({ actor, pharmacyId, medicationId, newPrice, reason }
 
     return { oldPrice, newPrice, changed: true };
   });
+
+  await runInventoryDetection(['price_manipulation'], {
+    pharmacyId,
+    actor: actor && actor.id != null ? actor : null,
+    event: {
+      action: ACTIONS.INVENTORY_PRICE_CHANGED,
+      occurredAt: new Date(),
+      payload: {
+        medicationId,
+        oldPrice: result.oldPrice,
+        newPrice,
+      },
+    },
+  });
+
+  return result;
 }
 
 // Archive: set archivedAt + archivedById. PHARMACIST may only archive zero-
@@ -807,6 +898,7 @@ function formatActiveSubstancesDisplay(ingredients) {
     })
     .join(', ');
 }
+
 
 module.exports = {
   fetchMedications, // DEPRECATED
