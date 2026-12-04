@@ -1,4 +1,4 @@
-﻿// src/core/errors/codes.js
+// src/core/errors/codes.js
 // The stable error catalogue from Doc 1 §5.4. One list, one source of truth.
 // Any caller that returns an error body should take its `error` field from here.
 
@@ -11,6 +11,7 @@ const CODES = {
   ACCOUNT_LOCKED:       { status: 403, message: 'Too many attempts. Please try again later.' },
   ACCOUNT_SUSPENDED:    { status: 403, message: 'This account is suspended.' },
   PHARMACY_SUSPENDED:   { status: 403, message: 'This pharmacy is not currently active.' },
+  PHARMACY_CLOSED:       { status: 403, message: 'This pharmacy has been closed.' },
   PIN_CHANGE_REQUIRED:  { status: 403, message: 'You must set a new PIN before continuing.' },
 
   // Capability / step-up (FND-04, FND-08)

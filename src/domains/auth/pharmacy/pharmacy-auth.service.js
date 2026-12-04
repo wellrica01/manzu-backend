@@ -242,6 +242,18 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
   }
 
   // Step 5: success.
+  // Doc 2 section 6.1 / V9: CLOSED pharmacy refuses every login, regardless
+  // of credentials. Placed after bcrypt (line 139/142) so the timing of a
+  // CLOSED-pharmacy login matches a normal login — otherwise a fast refusal
+  // would tell an attacker "this email belongs to a closed pharmacy", which
+  // is an enumeration oracle for the pharmacy's existence. Refuse before any
+  // state reset so the refusal is side-effect-free.
+  if (user.Pharmacy && user.Pharmacy.status === 'CLOSED') {
+    const error = new Error('This pharmacy has been closed.');
+    error.status = HTTP_STATUS.FORBIDDEN;
+    error.code = 'PHARMACY_CLOSED';
+    throw error;
+  }
   if (user.failedAttempts > 0 || user.lockedUntil) {
     try {
       await pharmacyAuthRepository.updatePharmacyUser(user.id, {

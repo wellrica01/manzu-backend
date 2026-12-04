@@ -39,6 +39,7 @@ const { getSecretFor } = require('../utils/env-validator');
 const { sendError } = require('../core/errors/send-error');
 const { runWithContext } = require('../core/context/actor-context');
 const security = require('../core/audit/security-event');
+const { pharmacyStatusDenial } = require('./pharmacy-status');
 
 const prisma = require('../core/database/prisma');
 
@@ -314,13 +315,14 @@ async function authenticate(req, res, next) {
     if (row.user_status && row.user_status !== 'ACTIVE' && row.user_status !== 'INVITED') {
       return deny(req, res, 'ACCOUNT_SUSPENDED', 'Account suspended') || next();
     }
-    // Pharmacy.status in this codebase is a workflow state (PENDING / VERIFIED /
-    // SUSPENDED), not a permission. isActive is the operational flag: a
-    // SUSPENDED pharmacy has isActive=false, a PENDING one does not. Checking
-    // status !== 'ACTIVE' would 403 every pharmacy in production today
-    // (5 VERIFIED + 2 PENDING), which is why the check is on isActive only.
-    if (row.pharmacy_is_active === false) {
-      return deny(req, res, 'PHARMACY_SUSPENDED', 'Pharmacy suspended') || next();
+    // Doc 2 section 6.1 / V9: status gate, extracted into a pure helper so
+    // the read/write distinction is unit-testable. See
+    // src/middleware/pharmacy-status.js.
+    {
+      const statusDenial = pharmacyStatusDenial(row, req.method);
+      if (statusDenial.deny) {
+        return deny(req, res, statusDenial.code, statusDenial.message) || next();
+      }
     }
   } else {
     if (row.disabled_at) {
