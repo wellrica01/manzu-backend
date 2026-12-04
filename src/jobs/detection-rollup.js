@@ -42,4 +42,18 @@ async function runOnce() {
   });
 }
 
-module.exports = { runOnce, ROLLUP_RULES };
+function initializeRollupJob() {
+  if (process.env.DETECTION_JOBS_ENABLED !== 'true') {
+    console.log('detection-rollup skipped (DETECTION_JOBS_ENABLED unset)');
+    return;
+  }
+  const cron = require('node-cron');
+  cron.schedule('*/15 * * * *', () => {
+    runOnce().catch((err) => {
+      console.error('detection-rollup run failed', { message: err && err.message });
+    });
+  }, { timezone: 'Africa/Lagos' });
+  console.log('detection-rollup initialized (every 15 min)');
+}
+
+module.exports = { runOnce, initializeRollupJob, ROLLUP_RULES };

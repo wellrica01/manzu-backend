@@ -180,7 +180,14 @@ initializeRefundJobs();
 const { initializePayoutJobs } = require('./process-payouts');
 initializePayoutJobs();
 
-console.log('✅ Payout processing jobs initialized (Daily 11:00 PM)');
+console.log('âœ… Payout processing jobs initialized (Daily 11:00 PM)');
+
+// Initialize detection jobs (P-12). No-op unless DETECTION_JOBS_ENABLED=true,
+// so a deploy does not start pushing alerts before the rules are reviewed.
+const { initializeRollupJob } = require('./detection-rollup');
+const { initializeDigestJob } = require('./detection-digest');
+initializeRollupJob();
+initializeDigestJob();
 
 
 // Initialize database backup jobs
