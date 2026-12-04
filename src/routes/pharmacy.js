@@ -24,6 +24,8 @@ const { publicRoute } = require('../core/authz/public-route');
 const { shape } = require('../core/authz/shapers/dashboard');
 const { sendError } = require('../core/errors/send-error');
 const { checkCapability } = require('../core/authz/check-capability');
+const { can } = require('../core/authz/can');
+const { actorFromRequest } = require('../core/authz/require-capability');
 const activityRouter = require('./pharmacy-activity');
 
 const router = express.Router();
@@ -1307,7 +1309,7 @@ router.get('/sales', authenticatePharmacy,
 
     // sales.view.all â†’ pharmacy-wide, with revenue stats.
     // sales.view.own â†’ cashierId = actor only, no revenue stats.
-    const canSeeAll = (req.user.capabilities || []).includes('sales.view.all');
+    const canSeeAll = can(actorFromRequest(req), 'sales.view.all');
 
     let where = { pharmacyId: req.user.pharmacyId };
     if (!canSeeAll) {
