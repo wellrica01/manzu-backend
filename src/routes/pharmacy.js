@@ -20,6 +20,7 @@ const { settingsPatchSchema } = require('../utils/adminValidation');
 const { authenticatePharmacy, authorizeRoles } = require('../middleware/auth');
 const { requireCapability } = require('../core/authz/require-capability');
 const { requireStepUp } = require('../core/authz/require-stepup');
+const { publicRoute } = require('../core/authz/public-route');
 const { shape } = require('../core/authz/shapers/dashboard');
 const { sendError } = require('../core/errors/send-error');
 const { checkCapability } = require('../core/authz/check-capability');
@@ -1569,7 +1570,7 @@ router.get(
 
 
 // POST /pharmacy/change-password - Removed: it wrote an 8+ char password over the PIN hash and locked users out of PIN login.
-router.post('/change-password', authenticatePharmacy, (req, res) => {
+router.post('/change-password', publicRoute('tombstone: use PATCH /api/auth/change-password'), (req, res) => {
   res.status(410).json({ error: 'GONE', message: 'Use PATCH /api/auth/change-password with { currentPin, newPin }' });
 });
 

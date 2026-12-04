@@ -115,7 +115,6 @@
   "POST /api/consent/",
   "POST /api/med-checkout/",
   "POST /api/med-confirmation/webhook",
-  "POST /api/pharmacy/change-password",
   "POST /api/prescription/:id/medications",
   "POST /api/prescription/retrieve",
   "POST /api/prescription/upload",
