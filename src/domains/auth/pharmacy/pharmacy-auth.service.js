@@ -17,6 +17,10 @@ const { computeLockout, isLocked } = require('../../../core/auth/lockout');
 const { createAuditLog } = require('../../../utils/audit-logger');
 const { hashPin, verifyPin, needsUpgrade, DUMMY_HASH_V2 } = require('../../../utils/pin-crypto');
 const { isWeakPin } = require('../../../utils/pin-blocklist');
+const { evaluateInline } = require('../../../core/detection/evaluator');
+const alert = require('../../../domains/pharmacy/detection/alert.service');
+const { ACTIONS } = require('../../../core/audit/catalogue');
+const { createHash } = require('crypto');
 
 // A real bcrypt hash with the same cost factor as production PINs.
 // The dummy compare makes an unknown email take the same time as a known
@@ -84,6 +88,18 @@ async function registerPharmacyAndUser({ pharmacy, user, deviceInfo, meta }) {
   return { token, refreshToken, user: result.user, pharmacy: result.pharmacy };
 }
 
+
+// Stable pseudonyms for detection. Same normalization at every write site so
+// credential_stuffing can compare them across events.
+function accountKeyOf(email) {
+  return createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex').slice(0, 32);
+}
+function ipHashOf(meta) {
+  const ip = meta && meta.ip ? String(meta.ip) : '';
+  if (!ip) return null;
+  return createHash('sha256').update(ip).digest('hex').slice(0, 32);
+}
+
 /**
  * Login pharmacy user (FND-07b2).
  *
@@ -126,7 +142,6 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
   }
 
   if (!user || !isPinValid) {
-    // Step 4: failure.
     if (user) {
       const nextFailures = Number(user.failedAttempts || 0) + 1;
       const lockout = computeLockout(nextFailures);
@@ -138,13 +153,30 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
       } catch (writeErr) {
         console.error('Failed to record failed login:', { message: writeErr.message });
       }
-      // P-04.2b2: route on severity (see lockout.js).
-      //   'lockout'  - routine (5-7); no extra event, just the DB write above.
-      //   'notify'   - 8-11; write an AuditEvent for P-11's activity feed.
-      //   'critical' - 12+; also fire security.notify (Sentry).
+
+      // P-12 hook #5. All best-effort; none of this can affect the 401.
       try {
         const security = require('../../../core/audit/security-event');
         const prismaDb = require('../../../core/database/prisma');
+
+        // Every failure is recorded (skipFlood: a stuffing burst is the
+        // signal, not noise). Known accounts carry pharmacyId via the actor
+        // context; unknown emails do not, and are covered by the auth_ip
+        // middleware limiter instead.
+        await security.record(prismaDb, {
+          action: ACTIONS.AUTH_LOGIN_FAILED,
+          severity: 'warning',
+          entityType: 'PharmacyUser',
+          entityId: user.id,
+          after: {
+            accountKey: accountKeyOf(email),
+            ipHash: ipHashOf(meta),
+            reason: 'bad_pin',
+          },
+        }, { skipFlood: true });
+
+        // Feed events for lockout escalation. Detection owns the alert;
+        // these do not alert, they only render in the activity feed.
         if (lockout.severity === 'notify') {
           security.record(prismaDb, {
             action: 'auth.account.lockout.warning',
@@ -162,7 +194,44 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
             after: { failedAttempts: nextFailures, minutes: lockout.minutes },
           });
         }
-      } catch (_) { /* never break the login rejection on the event path */ }
+
+        // Detection only for known accounts — recentEvents is scoped by
+        // pharmacyId, and an unknown email has no pharmacy.
+        const findings = await evaluateInline(['brute_force', 'credential_stuffing'], {
+          pharmacyId: user.pharmacyId,
+          actor: { id: user.id, role: user.role, label: `user:${user.id}` },
+          throttle: { count: nextFailures, level: 0, allowed: false, retryAfterMs: 0 },
+          event: {
+            action: ACTIONS.AUTH_LOGIN_FAILED,
+            occurredAt: new Date(),
+            payload: { accountKey: accountKeyOf(email), ipHash: ipHashOf(meta), reason: 'bad_pin' },
+          },
+        });
+        if (findings.length > 0) {
+          await alert.deliver(findings, {
+            pharmacyId: user.pharmacyId,
+            actor: { id: user.id, role: user.role, label: `user:${user.id}` },
+          });
+        }
+      } catch (_) { /* never break the login rejection */ }
+    } else {
+      // Unknown email: record it for visibility, but no pharmacy-scoped
+      // detection. The auth_ip middleware limiter is the defence here.
+      try {
+        const security = require('../../../core/audit/security-event');
+        const prismaDb = require('../../../core/database/prisma');
+        await security.record(prismaDb, {
+          action: ACTIONS.AUTH_LOGIN_FAILED,
+          severity: 'warning',
+          entityType: 'PharmacyUser',
+          entityId: null,
+          after: {
+            accountKey: accountKeyOf(email),
+            ipHash: ipHashOf(meta),
+            reason: 'unknown_email',
+          },
+        }, { skipFlood: true });
+      } catch (_) { /* never break the login rejection */ }
     }
     const error = new Error('Invalid email or PIN');
     error.status = HTTP_STATUS.UNAUTHORIZED;
@@ -197,6 +266,33 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
     }
   }
   console.log('User authenticated with PIN:', { userId: user.id, pharmacyId: user.pharmacyId });
+
+  // P-12 hook #5: dormant_wakeup. user.lastLoginAt is the pre-login value;
+  // startSession updates the stored one.
+  try {
+    if (user.lastLoginAt) {
+      const inactiveDays = Math.floor(
+        (Date.now() - new Date(user.lastLoginAt).getTime()) / 86400000,
+      );
+      if (inactiveDays >= 60) {
+        const findings = await evaluateInline(['dormant_wakeup'], {
+          pharmacyId: user.pharmacyId,
+          actor: { id: user.id, role: user.role, label: `user:${user.id}` },
+          event: {
+            action: ACTIONS.AUTH_LOGIN,
+            occurredAt: new Date(),
+            payload: { inactiveDays },
+          },
+        });
+        if (findings.length > 0) {
+          await alert.deliver(findings, {
+            pharmacyId: user.pharmacyId,
+            actor: { id: user.id, role: user.role, label: `user:${user.id}` },
+          });
+        }
+      }
+    }
+  } catch (_) { /* best-effort */ }
 
   const { token, refreshToken } = await sessionService.startSession(user, deviceInfo, {}, meta || {});
 

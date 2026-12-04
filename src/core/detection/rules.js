@@ -56,10 +56,24 @@ const RULES = [
         (ctx.recentEvents || []).filter(e => e.action === ACTIONS.AUTH_LOGIN_FAILED),
         ctx.now, 60 * MIN,
       );
-      const accounts = new Set(
-        rows.map(e => e.payload && e.payload.accountKey).filter(Boolean),
-      );
-      if (accounts.size < 10) return null;
+      // Group by hashed IP: 10 accounts from one source, not 10 accounts
+      // across the pharmacy (which fires on a busy Friday night).
+      const byIp = new Map();
+      for (const e of rows) {
+        const ipHash = e.payload && e.payload.ipHash;
+        const accountKey = e.payload && e.payload.accountKey;
+        if (!ipHash || !accountKey) continue;
+        if (!byIp.has(ipHash)) byIp.set(ipHash, new Set());
+        byIp.get(ipHash).add(accountKey);
+      }
+      let worst = null;
+      for (const [ipHash, accounts] of byIp) {
+        if (accounts.size >= 10 && (!worst || accounts.size > worst.size)) {
+          worst = { ipHash, size: accounts.size };
+        }
+      }
+      if (!worst) return null;
+      const accounts = { size: worst.size };
       return {
         ruleId: 'credential_stuffing',
         action: ACTIONS.DETECTION_CREDENTIAL_STUFFING,

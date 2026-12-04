@@ -172,10 +172,16 @@ describe('equal-time login (SEC-04)', () => {
     mockRepo.findPharmacyUserByEmail.mockResolvedValue(userRow);
     mockRepo.updatePharmacyUser.mockResolvedValue({});
     await authService.loginUser({ email: 'x@y.com', pin: '000000' }).catch(() => {});
-    expect(security.record).toHaveBeenCalledTimes(1);
-    const evt = security.record.mock.calls[0][1];
-    expect(evt.action).toBe('auth.account.lockout.warning');
-    expect(evt.severity).toBe('warning');
+    // P-12 hook #5: every failure writes AUTH_LOGIN_FAILED, and the 8th also
+    // writes the lockout warning. Two records, both expected.
+    expect(security.record).toHaveBeenCalledTimes(2);
+    const actions = security.record.mock.calls.map(([, evt]) => evt.action);
+    expect(actions).toContain('auth.login.failed');
+    expect(actions).toContain('auth.account.lockout.warning');
+    const lockoutEvt = security.record.mock.calls
+      .map(([, evt]) => evt)
+      .find(e => e.action === 'auth.account.lockout.warning');
+    expect(lockoutEvt.severity).toBe('warning');
   });
 
   test('12th failure emits security.notify at critical (severity critical)', async () => {

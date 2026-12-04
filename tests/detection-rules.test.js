@@ -42,9 +42,9 @@ describe('detection rules: fire / not-fire', () => {
 
   test('credential_stuffing', () => {
     const nine = Array.from({ length: 9 }, (_, i) =>
-      event(ACTIONS.AUTH_LOGIN_FAILED, { accountKey: `u${i}` }));
+      event(ACTIONS.AUTH_LOGIN_FAILED, { accountKey: `u${i}`, ipHash: 'ip-a' }));
     expect(byId.credential_stuffing.evaluate(ctx({ recentEvents: nine }))).toBeNull();
-    const ten = nine.concat(event(ACTIONS.AUTH_LOGIN_FAILED, { accountKey: 'u9' }));
+    const ten = nine.concat(event(ACTIONS.AUTH_LOGIN_FAILED, { accountKey: 'u9', ipHash: 'ip-a' }));
     const f = byId.credential_stuffing.evaluate(ctx({ recentEvents: ten }));
     expect(f).not.toBeNull();
     expect(f.action).toBe(ACTIONS.DETECTION_CREDENTIAL_STUFFING);

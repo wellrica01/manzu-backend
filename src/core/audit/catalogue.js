@@ -222,7 +222,7 @@ const REDACT = {
 
   // Auth and session.
   AUTH_LOGIN:            { after:  ['ip', 'userAgent', 'deviceId'] },
-  AUTH_LOGIN_FAILED:     { after:  ['ip', 'userAgent', 'reason'] },
+  AUTH_LOGIN_FAILED:     { after:  ['ip', 'userAgent', 'reason', 'accountKey', 'ipHash'] },
   AUTH_LOGOUT:           { after:  [] },
   AUTH_TOKEN_REFRESHED:  { after:  ['ip', 'deviceId'] },
   AUTH_SESSION_REVOKED:  { after:  ['reason'] },
