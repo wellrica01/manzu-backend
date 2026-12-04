@@ -30,6 +30,9 @@ const CAPABILITIES = Object.freeze([
   'orders.view',
   'orders.accept',
   'orders.reject',
+  'orders.progress',
+  'orders.handover',
+  'orders.decline',
   'orders.cancel',
   'orders.bulk',
   'orders.contact.reveal',
@@ -62,6 +65,7 @@ const CAPABILITIES = Object.freeze([
   'banking.view',
   'banking.manage',
   'banking.verify',
+  'banking.update',
 
   // Prescriptions
   'prescription.view',
@@ -74,6 +78,7 @@ const CAPABILITIES = Object.freeze([
   'team.role.change',
   'team.suspend',
   'team.pin.reset',
+  'team.devices.manage',
   'settings.edit',
   'team.unlock',
 
@@ -84,9 +89,11 @@ const CAPABILITIES = Object.freeze([
   // Profile
   'profile.view',
   'profile.logo',
+  'profile.edit.basic',
 
   // Self
   'self.prefs',
+  'self.devices',
   'self.pin.change',
 
   // Activity feed and security overview (P-11)
@@ -111,6 +118,10 @@ const ROLE_CAPABILITIES = Object.freeze({
     'self.pin.change',
     'self.activity', 
     'self.report',
+    'orders.progress',
+    'orders.handover',
+    'orders.decline',
+    'self.devices',
   ])),
   [ROLES.TECHNICIAN]: Object.freeze(new Set([
     // TECHNICIAN
@@ -129,9 +140,12 @@ const ROLE_CAPABILITIES = Object.freeze({
     'inventory.receive',
     'self.activity', 
     'self.report',
+    'orders.progress',
+    'orders.handover',
+    'orders.decline',
+    'self.devices',
   ])),
   [ROLES.PHARMACIST]: Object.freeze(new Set([
-    // PHARMACIST
     'dashboard.view',
     'orders.view',
     'inventory.view',
@@ -146,11 +160,15 @@ const ROLE_CAPABILITIES = Object.freeze({
     'inventory.stock.adjust',
     'inventory.receive',
     'inventory.adjust',
-  'inventory.archive',
+    'inventory.archive',
     'prescription.view',
     'prescription.verify',
-    'self.activity', 
+    'self.activity',
     'self.report',
+    'orders.progress',
+    'orders.handover',
+    'orders.decline',
+    'self.devices',
     'orders.contact.reveal',
     'pos.sell.rx',
     'pos.discount',
@@ -202,6 +220,13 @@ const ROLE_CAPABILITIES = Object.freeze({
     'orders.contact.reveal',
     'pos.sell.rx',
     'pos.discount',
+    'orders.progress',
+    'orders.handover',
+    'orders.decline',
+    'self.devices',
+    'team.devices.manage',
+    'profile.edit.basic',
+    'banking.update',
   ])),
 });
 
