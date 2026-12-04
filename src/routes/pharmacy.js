@@ -1048,13 +1048,25 @@ router.get('/profile', authenticatePharmacy, requireCapability('profile.view', {
 });
 
 // PATCH /pharmacy/profile - Edit pharmacy profile (manager only, new schema)
-router.patch('/profile', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('profile.view', { tier: 'T2', rate: 'write' }), async (req, res) => {
+// SEC-22: licenseNumber, latitude, longitude are identity-verified fields;
+// the Doc 3 admin change-request queue owns them (not yet built). Strip them
+// from the manager's input here and report back which fields were ignored
+// so the client can show "needs admin approval" instead of silently dropping
+// the user's change.
+router.patch('/profile', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('profile.edit.basic', { tier: 'T2', rate: 'write' }), async (req, res) => {
   try {
-    const { user, pharmacy } = require('../utils/adminValidation').editProfileSchema.parse(req.body);
+    const parsed = require('../utils/adminValidation').editProfileSchema.parse(req.body);
+    // SEC-22: licenseNumber, latitude, longitude are stripped in a pure helper
+    // so the policy is unit-testable without booting the router. See
+    // profile-restrictions.js.
+    const { sanitizedPharmacy, notApplied } = require('../domains/pharmacy/profile/profile-restrictions')
+      .applyProfileRestrictions(parsed.pharmacy);
+    const { user } = parsed;
     const { userId, pharmacyId } = req.user;
-    const { updatedUser, updatedPharmacy } = await pharmacyProfileService.editProfile({ user, pharmacy }, userId, pharmacyId);
+    const { updatedUser, updatedPharmacy } = await pharmacyProfileService.editProfile({ user, pharmacy: sanitizedPharmacy }, userId, pharmacyId);
     res.status(200).json({
       message: 'Profile updated successfully',
+      ...(notApplied.length > 0 && { notApplied }),
       user: { id: updatedUser.id, name: updatedUser.name, email: updatedUser.email, role: updatedUser.role },
       pharmacy: {
         id: updatedPharmacy.id,
@@ -1543,6 +1555,7 @@ router.post(
 router.get(
   '/sales/export',
   authenticatePharmacy,
+  authorizeRoles('MANAGER'),
   requireCapability('sales.export', { tier: 'T2', rate: 'export' }),
   requireStepUp('sales.export'),
   async (req, res) => {
