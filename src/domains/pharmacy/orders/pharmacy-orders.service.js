@@ -74,14 +74,19 @@ async function fetchOrders(pharmacyId, { page = 1, limit = 20, search = '', stat
     status: { notIn: ['CART', 'PENDING', 'PENDING_PRESCRIPTION', 'CANCELLED'] },
   };
 
-  // Add search filter
+  // Add search filter. Phone and email are searchable only by callers who
+  // hold orders.contact.reveal; otherwise the masked response leaks via the
+  // search oracle (Doc 2 section 3.3, handover V1).
   if (search) {
+    const revealContact = Array.isArray(capabilities) && capabilities.includes('orders.contact.reveal');
     baseWhere.OR = [
       { name: { contains: search, mode: 'insensitive' } },
-      { phone: { contains: search, mode: 'insensitive' } },
-      { email: { contains: search, mode: 'insensitive' } },
       { trackingCode: { contains: search, mode: 'insensitive' } },
     ];
+    if (revealContact) {
+      baseWhere.OR.push({ phone: { contains: search, mode: 'insensitive' } });
+      baseWhere.OR.push({ email: { contains: search, mode: 'insensitive' } });
+    }
   }
 
   // Add status filter

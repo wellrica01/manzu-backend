@@ -12,6 +12,8 @@ const mockRepo = {
   updateOrderStatusWithTransaction: jest.fn(),
   restoreStock: jest.fn(),
   createRefund: jest.fn(),
+  findOrders: jest.fn(),
+  getAllOrderIds: jest.fn(),
 };
 
 jest.mock('../src/domains/pharmacy/orders/pharmacy-orders.repository', () => mockRepo);
@@ -199,5 +201,51 @@ describe('bulkUpdateOrderStatus: G10 also applies', () => {
     expect(result.failed).toHaveLength(1);
     expect(result.failed[0]).toMatchObject({ orderId: 1 });
     expect(result.failed[0].reason).toMatch(/COMPLETED to PROCESSING/);
+  });
+});
+
+describe('fetchOrders - search oracle (V1)', () => {
+  function makeOrder() {
+    return {
+      id: 1,
+      name: 'Ada',
+      phone: '08031234567',
+      email: 'ada@example.com',
+      createdAt: new Date(),
+      trackingCode: 'TRK1',
+      userIdentifier: 'u1',
+      deliveryMethod: 'COURIER',
+      address: '12 Allen Ave, Ikeja, Lagos',
+      status: 'CONFIRMED',
+      totalPrice: 1000,
+      pharmacyAmount: 900,
+      Prescription: null,
+      OrderItem: [],
+    };
+  }
+
+  beforeEach(() => {
+    mockRepo.getAllOrderIds.mockResolvedValue([]);
+    mockRepo.findOrders.mockResolvedValue({ orders: [makeOrder()], total: 1 });
+  });
+
+  test('without orders.contact.reveal, search does not query phone or email', async () => {
+    await service.fetchOrders(7, { search: '0803', capabilities: [] });
+    const whereArg = mockRepo.findOrders.mock.calls[0][1].where;
+    const orClauses = whereArg.OR || [];
+    const keys = orClauses.map((c) => Object.keys(c)[0]);
+    expect(keys).toContain('name');
+    expect(keys).toContain('trackingCode');
+    expect(keys).not.toContain('phone');
+    expect(keys).not.toContain('email');
+  });
+
+  test('with orders.contact.reveal, search includes phone and email', async () => {
+    await service.fetchOrders(7, { search: '0803', capabilities: ['orders.contact.reveal'] });
+    const whereArg = mockRepo.findOrders.mock.calls[0][1].where;
+    const orClauses = whereArg.OR || [];
+    const keys = orClauses.map((c) => Object.keys(c)[0]);
+    expect(keys).toContain('phone');
+    expect(keys).toContain('email');
   });
 });
