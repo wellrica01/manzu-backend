@@ -21,7 +21,7 @@ async function lockInventoryRows(tx, pharmacyId, medicationIds) {
     JOIN "Medication" m ON m.id = ma."medicationId"
     WHERE ma."pharmacyId" = ${pharmacyId}::int
       AND ma."medicationId" = ANY(${ids}::int[])
-    ORDER BY ma."medicationId"
+      AND ma."archivedAt" IS NULL
     FOR UPDATE OF ma
   `;
 }
