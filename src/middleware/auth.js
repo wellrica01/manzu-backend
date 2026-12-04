@@ -40,6 +40,7 @@ const { sendError } = require('../core/errors/send-error');
 const { runWithContext } = require('../core/context/actor-context');
 const security = require('../core/audit/security-event');
 const { pharmacyStatusDenial } = require('./pharmacy-status');
+const { capabilitiesForRole } = require('../core/authz/capabilities');
 
 const prisma = require('../core/database/prisma');
 
@@ -371,6 +372,7 @@ async function authenticate(req, res, next) {
         sid: decoded.sid || null,
         tv: decoded.tv ?? null,
         client: decoded.client || null,
+        capabilities: capabilitiesForRole(row.role || decoded.role),
       }
     : {
         type: 'admin',

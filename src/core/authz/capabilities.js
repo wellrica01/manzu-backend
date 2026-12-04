@@ -32,6 +32,7 @@ const CAPABILITIES = Object.freeze([
   'orders.reject',
   'orders.cancel',
   'orders.bulk',
+  'orders.contact.reveal',
 
   // Inventory
   'inventory.view',
@@ -150,6 +151,9 @@ const ROLE_CAPABILITIES = Object.freeze({
     'prescription.verify',
     'self.activity', 
     'self.report',
+    'orders.contact.reveal',
+    'pos.sell.rx',
+    'pos.discount',
   ])),
   [ROLES.MANAGER]: Object.freeze(new Set([
     // Full pharmacy set
@@ -195,6 +199,9 @@ const ROLE_CAPABILITIES = Object.freeze({
     'activity.view', 
     'activity.export', 
     'team.unlock',
+    'orders.contact.reveal',
+    'pos.sell.rx',
+    'pos.discount',
   ])),
 });
 
@@ -207,10 +214,16 @@ function roleHasCapability(role, capability) {
   return Boolean(set && set.has(capability));
 }
 
+function capabilitiesForRole(role) {
+  const set = ROLE_CAPABILITIES[role];
+  return set ? [...set] : [];
+}
+
 module.exports = {
   ROLES,
   CAPABILITIES,
   ROLE_CAPABILITIES,
   knownCapability,
   roleHasCapability,
+  capabilitiesForRole,
 };
