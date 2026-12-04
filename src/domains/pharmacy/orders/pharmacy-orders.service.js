@@ -12,6 +12,7 @@ const { currentActor } = require('../../../core/context/actor-context');
 const { ACTIONS } = require('../../../core/audit/catalogue');
 const { HTTP_STATUS } = require('../../../config/constants');
 const { maskOrderContact } = require('./order-contact');
+const { requiredCapabilitiesFor } = require('./order-capabilities');
 
 
 /**
@@ -296,7 +297,7 @@ async function runCancellationDetection({ pharmacyId }) {
  * G10: enforces the transition graph before touching the order.
  * Idempotent: same-status updates are a no-op (prevents duplicate refunds).
  */
-async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
+async function updateOrderStatus(orderId, status, pharmacyId, cancelReason, actor) {
   const refundService = require('../../../services/refundService');
   const { sendOrderRejectionNotification } = require('../../../utils/notifications');
   const { createAuditLog, ENTITY_TYPES } = require('../../../utils/audit-logger');
@@ -318,6 +319,23 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
     throw error;
   }
 
+  // P-01 / Doc 2 section 4.2: capability depends on target status.
+  // Shadow mode: enforces only when ORDER_CAPABILITY_ENFORCE=1. Old
+  // call sites without an actor skip the check (backward compat).
+  if (actor && Array.isArray(actor.capabilities)) {
+    const required = requiredCapabilitiesFor(status, order);
+    const missing = required.filter((c) => !actor.capabilities.includes(c));
+    if (missing.length > 0) {
+      if (process.env.ORDER_CAPABILITY_ENFORCE === '1') {
+        const error = new Error(`Missing capability for ${status}: ${missing.join(', ')}`);
+        error.status = 403;
+        error.code = 'FORBIDDEN_CAPABILITY';
+        error.details = { required: missing, status };
+        throw error;
+      }
+      console.warn(`ORDER_CAPABILITY_SHADOW order=${orderId} status=${status} missing=${missing.join(',')}`);
+    }
+  }
   // G10: reject impossible transitions before doing any work.
   assertValidTransition(order, status);
 
@@ -437,7 +455,7 @@ async function updateOrderStatus(orderId, status, pharmacyId, cancelReason) {
 /**
  * Bulk update order status
  */
-async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason) {
+async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason, actor) {
   const refundService = require('../../../services/refundService');
   const { sendOrderRejectionNotification } = require('../../../utils/notifications');
   const { createAuditLog, ENTITY_TYPES } = require('../../../utils/audit-logger');
@@ -469,6 +487,22 @@ async function bulkUpdateOrderStatus(orderIds, status, pharmacyId, cancelReason)
         continue;
       }
 
+      // P-01 / Doc 2 section 4.2: same per-order capability check as the
+      // single-order route. Shadow mode mirrors updateOrderStatus.
+      if (actor && Array.isArray(actor.capabilities)) {
+        const required = requiredCapabilitiesFor(status, order);
+        const missing = required.filter((c) => !actor.capabilities.includes(c));
+        if (missing.length > 0) {
+          if (process.env.ORDER_CAPABILITY_ENFORCE === '1') {
+            results.failed.push({
+              orderId,
+              reason: `Missing capability for ${status}: ${missing.join(', ')}`,
+            });
+            continue;
+          }
+          console.warn(`ORDER_CAPABILITY_SHADOW bulk order=${orderId} status=${status} missing=${missing.join(',')}`);
+        }
+      }
       // G10: reject impossible transitions before doing any work.
       assertValidTransition(order, status);
 

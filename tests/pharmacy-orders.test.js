@@ -249,3 +249,60 @@ describe('fetchOrders - search oracle (V1)', () => {
     expect(keys).toContain('email');
   });
 });
+
+describe('updateOrderStatus capability (V5a)', () => {
+  afterEach(() => {
+    delete process.env.ORDER_CAPABILITY_ENFORCE;
+  });
+
+  test('enforce mode: STAFF without orders.progress cannot move to PROCESSING', async () => {
+    process.env.ORDER_CAPABILITY_ENFORCE = '1';
+    mockRepo.findOrderForUpdate.mockResolvedValue({
+      id: 1, status: 'CONFIRMED', paymentStatus: 'PAID', deliveryMethod: 'COURIER',
+      totalPrice: 3000, pharmacyId: 7, OrderItem: [], Pharmacy: { name: 'Test' },
+    });
+    const actor = { id: 7, role: 'STAFF', capabilities: ['orders.view'] };
+    await expect(
+      service.updateOrderStatus(1, 'PROCESSING', 7, null, actor)
+    ).rejects.toMatchObject({ code: 'FORBIDDEN_CAPABILITY', status: 403 });
+  });
+
+  test('enforce mode: STAFF with orders.progress can move to PROCESSING', async () => {
+    process.env.ORDER_CAPABILITY_ENFORCE = '1';
+    mockRepo.findOrderForUpdate.mockResolvedValue({
+      id: 1, status: 'CONFIRMED', paymentStatus: 'PAID', deliveryMethod: 'COURIER',
+      totalPrice: 3000, pharmacyId: 7, OrderItem: [], Pharmacy: { name: 'Test' },
+    });
+    mockRepo.updateOrderStatus.mockResolvedValue({ id: 1, status: 'PROCESSING' });
+    const actor = { id: 7, role: 'STAFF', capabilities: ['orders.view', 'orders.progress'] };
+    const result = await service.updateOrderStatus(1, 'PROCESSING', 7, null, actor);
+    expect(result.status).toBe('PROCESSING');
+  });
+
+  test('enforce mode: paid cancel needs orders.cancel, not orders.decline', async () => {
+    process.env.ORDER_CAPABILITY_ENFORCE = '1';
+    mockRepo.findOrderForUpdate.mockResolvedValue({
+      id: 1, status: 'CONFIRMED', paymentStatus: 'PAID', deliveryMethod: 'COURIER',
+      totalPrice: 3000, pharmacyId: 7, OrderItem: [], Pharmacy: { name: 'Test' },
+    });
+    const actor = { id: 7, role: 'PHARMACIST', capabilities: ['orders.view', 'orders.decline'] };
+    await expect(
+      service.updateOrderStatus(1, 'CANCELLED', 7, 'reason', actor)
+    ).rejects.toMatchObject({ code: 'FORBIDDEN_CAPABILITY' });
+  });
+
+  test('shadow mode: warning only, no throw, when actor lacks capability', async () => {
+    // ORDER_CAPABILITY_ENFORCE not set.
+    mockRepo.findOrderForUpdate.mockResolvedValue({
+      id: 1, status: 'CONFIRMED', paymentStatus: 'PAID', deliveryMethod: 'COURIER',
+      totalPrice: 3000, pharmacyId: 7, OrderItem: [], Pharmacy: { name: 'Test' },
+    });
+    mockRepo.updateOrderStatus.mockResolvedValue({ id: 1, status: 'PROCESSING' });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const actor = { id: 7, role: 'STAFF', capabilities: ['orders.view'] };
+    const result = await service.updateOrderStatus(1, 'PROCESSING', 7, null, actor);
+    expect(result.status).toBe('PROCESSING');
+    const warned = warnSpy.mock.calls.some((args) => String(args[0]).startsWith('ORDER_CAPABILITY_SHADOW'));
+    expect(warned).toBe(true);
+  });
+});

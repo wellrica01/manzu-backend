@@ -88,7 +88,6 @@
   "PATCH /api/admin/pharmacies/:id",
   "PATCH /api/admin/pharmacological-classes/:id",
   "PATCH /api/admin/therapeutic-classes/:id",
-  "PATCH /api/pharmacy/orders/:orderId",
   "PATCH /api/prescription/:id/verify",
   "POST /api/admin/active-substances",
   "POST /api/admin/anatomical-classes",

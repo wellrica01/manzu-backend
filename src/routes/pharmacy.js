@@ -467,7 +467,8 @@ router.patch('/orders/bulk', authenticatePharmacy, requireCapability('orders.bul
       orderIds, 
       status, 
       req.user.pharmacyId,
-      cancelReason
+      cancelReason,
+      req.user
     );
 
     res.status(200).json({
@@ -524,7 +525,7 @@ router.get('/orders/:orderId', authenticatePharmacy, requireCapability('orders.v
 
 
 // PATCH /pharmacy/orders/:orderId - Update order status
-router.patch('/orders/:orderId', authenticatePharmacy, async (req, res) => {
+router.patch('/orders/:orderId', authenticatePharmacy, requireCapability('orders.progress', { tier: 'T0', rate: 'write' }), async (req, res) => {
   try {
     const { orderId } = req.params;
     const { status, cancelReason } = req.body;
@@ -541,7 +542,8 @@ router.patch('/orders/:orderId', authenticatePharmacy, async (req, res) => {
       Number(orderId),
       status,
       req.user.pharmacyId,
-      cancelReason
+      cancelReason,
+      req.user
     );
     res.status(200).json({ message: 'Order status updated', order: updatedOrder });
   } catch (error) {
