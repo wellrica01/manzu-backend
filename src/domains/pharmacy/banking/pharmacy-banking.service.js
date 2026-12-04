@@ -519,7 +519,10 @@ async function cancelBankChange(pharmacyId, actor, changeId) {
 }
 
 // ---------------------------------------------------------------------------
-// activateDueChanges - called by the cron and lazily by getEffectiveRecipient
+// activateDueChanges - called lazily by getEffectiveRecipient. No cron
+// registers this function today: correctness depends on the lazy path in
+// getEffectiveRecipient, not on a scheduled run. See DEPLOYMENT.md
+// "Scheduling and instance count" (V8 of the Doc 2 audit).
 // ---------------------------------------------------------------------------
 
 /**
