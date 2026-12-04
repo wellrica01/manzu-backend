@@ -22,6 +22,10 @@ jest.mock('../src/utils/audit-logger', () => ({
   createAuditLog: jest.fn(() => Promise.resolve()),
 }));
 
+
+jest.mock('../src/core/database/prisma', () => ({
+  $transaction: jest.fn((fn) => fn({ __fakeTx: true })),
+}));
 const { createAuditLog } = require('../src/utils/audit-logger');
 const settingsService = require('../src/domains/pharmacy/settings/settings.service');
 
@@ -93,7 +97,7 @@ describe('updateSettings', () => {
 
     const result = await settingsService.updateSettings(PHARMACY_ID, { dailyDigest: false }, ACTOR_ID);
 
-    expect(mockRepo.upsert).toHaveBeenCalledWith(PHARMACY_ID, { dailyDigest: false }, ACTOR_ID);
+    expect(mockRepo.upsert).toHaveBeenCalledWith(PHARMACY_ID, { dailyDigest: false }, ACTOR_ID, { __fakeTx: true });
     expect(createAuditLog).toHaveBeenCalledTimes(1);
     const evt = createAuditLog.mock.calls[0][0];
     expect(evt.action).toBe('SETTINGS_UPDATED');
@@ -123,7 +127,7 @@ describe('updateSettings', () => {
     mockRepo.findByPharmacyId.mockResolvedValue(null);
     mockRepo.upsert.mockResolvedValue(dbRow());
     await settingsService.updateSettings(PHARMACY_ID, {}, ACTOR_ID);
-    expect(mockRepo.upsert).toHaveBeenCalledWith(PHARMACY_ID, {}, ACTOR_ID);
+    expect(mockRepo.upsert).toHaveBeenCalledWith(PHARMACY_ID, {}, ACTOR_ID, { __fakeTx: true });
     expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
 });

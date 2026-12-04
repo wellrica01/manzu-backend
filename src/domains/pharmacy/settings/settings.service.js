@@ -12,6 +12,7 @@
 
 const repository = require('./settings.repository');
 const { createAuditLog } = require('../../../utils/audit-logger');
+const prisma = require('../../../core/database/prisma');
 const { HTTP_STATUS } = require('../../../config/constants');
 
 // Defaults mirror sec-04-pharmacy-team.sql. Keep in sync with the schema.
@@ -92,21 +93,21 @@ async function updateSettings(pharmacyId, patch, actorUserId) {
   // Capture the before-state for the audit row: either the existing row, or defaults.
   const before = await getSettings(pharmacyId);
 
-  const updated = await repository.upsert(pharmacyId, patch, actorUserId);
-  const after = serialize(updated);
-
-  // Fail-closed: a failed audit write propagates and the caller sees 500.
-  // (The upsert has committed, but the manager knows the write did not land
-  // as far as the audit trail is concerned. That is the fail-closed contract.)
-  await createAuditLog({
-    action: 'SETTINGS_UPDATED',
-    entityType: 'PharmacySetting',
-    entityId: pharmacyId,
-    before: { value: before },
-    after: { value: after },
+  // V12: fail-closed AND atomic. If the audit write throws, the upsert rolls
+  // back too, so a 500 to the caller means nothing landed in either place.
+  return prisma.$transaction(async (tx) => {
+    const updated = await repository.upsert(pharmacyId, patch, actorUserId, tx);
+    const after = serialize(updated);
+    await createAuditLog({
+      action: 'SETTINGS_UPDATED',
+      entityType: 'PharmacySetting',
+      entityId: pharmacyId,
+      before: { value: before },
+      after: { value: after },
+      tx,
+    });
+    return after;
   });
-
-  return after;
 }
 
 module.exports = { getSettings, updateSettings, DEFAULTS, RANGES };
