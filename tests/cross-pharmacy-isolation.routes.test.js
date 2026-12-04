@@ -6,7 +6,7 @@ const mockMeds = {
   updateOrCreateMedication: jest.fn(), archiveMedication: jest.fn(), receiveStock: jest.fn(),
   adjustStock: jest.fn(), approveAdjustment: jest.fn(),
 };
-const mockSales = { voidSale: jest.fn() };
+const mockSales = { voidSale: jest.fn(), refundSale: jest.fn() };
 const mockAuthSvc = {
   editPharmacyUser: jest.fn(), deletePharmacyUser: jest.fn(), createInvite: jest.fn(),
   suspendPharmacyUser: jest.fn(), reactivatePharmacyUser: jest.fn(), resetPharmacyUserPin: jest.fn(),
@@ -94,6 +94,8 @@ const CASES = [
   ['POST /medications/:id/approve-adjustment', 'post', `/api/pharmacy/medications/1/approve-adjustment`, { adjustmentId: B_ID }, mockMeds.approveAdjustment, objScoped],
   ['POST /sales/:id/void', 'post', `/api/pharmacy/sales/${B_ID}/void`, { reasonCode: 'CUSTOMER_REQUEST', note: 'test' }, mockSales.voidSale,
     (a) => a[0].pharmacyId === A && String(a[0].saleId) === String(B_ID)],
+  ['POST /sales/:id/refund', 'post', `/api/pharmacy/sales/${B_ID}/refund`, { lines: [], reasonCode: 'OTHER', note: 'test' }, mockSales.refundSale,
+    (a) => a[0].pharmacyId === A && a[0].actor.pharmacyId === A && a[0].saleId === B_ID],
   ['PATCH /auth/users/:userId', 'patch', `/api/auth/users/${B_ID}`, { name: 'Alice Bello', email: 'alice@example.com' }, mockAuthSvc.editPharmacyUser, authScoped(3)],
   ['DELETE /auth/users/:userId', 'delete', `/api/auth/users/${B_ID}`, null, mockAuthSvc.deletePharmacyUser, authScoped(2)],
   ['POST /auth/users/:userId/invite', 'post', `/api/auth/users/${B_ID}/invite`, {}, mockAuthSvc.createInvite, authScoped(2)],
