@@ -1,4 +1,4 @@
-﻿const fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 const { authorizeRoles } = require('../src/middleware/auth');
 
@@ -20,12 +20,22 @@ const managerOnlyRoutes = [
 ];
 
 describe('Pharmacy manager-only routes', () => {
+  // Assert both middlewares appear in the route's chain, regardless of
+  // whether the chain is written on one line or split across many. The
+  // previous assertion used a single-line substring, so reformatting a
+  // route to multi-line (V2's GET /sales/export) caused a false failure
+  // even though the route carried both decorators.
   test.each(managerOnlyRoutes)(
     'GET %s requires MANAGER authorization',
     (route) => {
-      expect(pharmacyRoutes).toContain(
-        `router.get('${route}', authenticatePharmacy, authorizeRoles('MANAGER')`
+      const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const routeBlockRe = new RegExp(
+        `router\\.get\\(\\s*'${escaped}'\\s*,[\\s\\S]*?(?=router\\.(?:get|post|put|patch|delete|all)\\s*\\(|$)`
       );
+      const block = (pharmacyRoutes.match(routeBlockRe) || [''])[0];
+      expect(block).not.toBe('');
+      expect(block).toContain('authenticatePharmacy');
+      expect(block).toContain("authorizeRoles('MANAGER')");
     }
   );
 });
