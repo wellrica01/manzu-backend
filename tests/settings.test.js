@@ -130,4 +130,13 @@ describe('updateSettings', () => {
     expect(mockRepo.upsert).toHaveBeenCalledWith(PHARMACY_ID, {}, ACTOR_ID, { __fakeTx: true });
     expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
+
+  test('fail-closed: an audit throw rejects and rolls back (V12)', async () => {
+    mockRepo.findByPharmacyId.mockResolvedValue(null);
+    mockRepo.upsert.mockResolvedValue(dbRow());
+    createAuditLog.mockRejectedValueOnce(new Error('audit unavailable'));
+    await expect(
+      settingsService.updateSettings(PHARMACY_ID, { dailyDigest: false }, ACTOR_ID)
+    ).rejects.toThrow('audit unavailable');
+  });
 });
