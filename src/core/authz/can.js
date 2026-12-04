@@ -43,7 +43,7 @@ const RESOURCE_CHECKS = {
 
   // Inventory writes are pharmacy-scoped.
   'inventory.edit': (actor, res) => samePharmacy(actor, res),
-  'inventory.delete': (actor, res) => samePharmacy(actor, res),
+  'inventory.archive': (actor, res) => samePharmacy(actor, res),
   'inventory.price.edit': (actor, res) => samePharmacy(actor, res),
   'inventory.stock.adjust': (actor, res) => samePharmacy(actor, res),
 

@@ -566,7 +566,7 @@ router.patch('/orders/:orderId', authenticatePharmacy, requireCapability('orders
 
 
 // POST /api/pharmacy/orders/:orderId/reveal-contact
-// Doc 2 §3.3 / P-D3. Returns full contact for one order the pharmacy owns.
+// Doc 2 Â§3.3 / P-D3. Returns full contact for one order the pharmacy owns.
 // Rate class `read` (30-60/min) is the anti-harvesting brake; the
 // contact_harvesting detection rule backs it up at 30/hour.
 router.post(
@@ -684,7 +684,7 @@ router.get('/medications', authenticatePharmacy, requireCapability('inventory.vi
 });
 
 
-// POST /pharmacy/medications — receive stock or upsert an inventory line (P-10).
+// POST /pharmacy/medications â€” receive stock or upsert an inventory line (P-10).
 // The route carries inventory.receive (the primary effect). The handler also
 // dispatches per-field: a price field needs inventory.price.edit, an
 // inventory.edit-only field needs inventory.edit.
@@ -739,7 +739,7 @@ router.post('/medications', authenticatePharmacy,
   }
 );
 
-// PATCH /pharmacy/medications/:medicationId — the per-field dispatch route.
+// PATCH /pharmacy/medications/:medicationId â€” the per-field dispatch route.
 // Route carries inventory.view (the lowest capability any authenticated caller
 // has). The handler dispatches per field:
 //   stock up    -> inventory.receive
@@ -768,7 +768,7 @@ router.patch('/medications/:medicationId', authenticatePharmacy,
       // The service handles the absolute-to-delta conversion; the route only
       // decides which capability the caller must have.
       if (stock !== undefined && stock !== null) {
-        // "Up" means the absolute value would be greater than current — but the
+        // "Up" means the absolute value would be greater than current â€” but the
         // route doesn't know the current value. Rather than a read here, we
         // require BOTH capabilities on PATCH: if the caller can't receive AND
         // can't adjust, deny. If they can do one, the service's delta computation
@@ -812,11 +812,11 @@ router.patch('/medications/:medicationId', authenticatePharmacy,
   }
 );
 
-// DELETE /pharmacy/medications/:medicationId — archive, not delete (P-10).
+// DELETE /pharmacy/medications/:medicationId â€” archive, not delete (P-10).
 // PHARMACIST may only archive zero-stock lines; MANAGER may archive with stock.
 router.delete('/medications/:medicationId', authenticatePharmacy,
   authorizeRoles('MANAGER', 'PHARMACIST'),
-  requireCapability('inventory.delete', { tier: 'T1', rate: 'write' }),
+  requireCapability('inventory.archive', { tier: 'T1', rate: 'write' }),
   async (req, res) => {
     try {
       const { medicationId } = req.params;
@@ -848,7 +848,7 @@ router.delete('/medications/:medicationId', authenticatePharmacy,
   }
 );
 
-// POST /pharmacy/medications/:medicationId/receive — explicit receive (P-10).
+// POST /pharmacy/medications/:medicationId/receive â€” explicit receive (P-10).
 router.post('/medications/:medicationId/receive', authenticatePharmacy,
   requireCapability('inventory.receive', { tier: 'T0', rate: 'stock_adjust' }),
   async (req, res) => {
@@ -879,7 +879,7 @@ router.post('/medications/:medicationId/receive', authenticatePharmacy,
   }
 );
 
-// POST /pharmacy/medications/:medicationId/adjust — explicit adjustment (P-10).
+// POST /pharmacy/medications/:medicationId/adjust â€” explicit adjustment (P-10).
 // Above the approval threshold returns APPROVAL_REQUIRED and creates a
 // PENDING_APPROVAL row.
 router.post('/medications/:medicationId/adjust', authenticatePharmacy,
@@ -912,7 +912,7 @@ router.post('/medications/:medicationId/adjust', authenticatePharmacy,
   }
 );
 
-// POST /pharmacy/medications/:medicationId/approve-adjustment — manager
+// POST /pharmacy/medications/:medicationId/approve-adjustment â€” manager
 // confirms a PENDING_APPROVAL adjustment. T2 (a fresh PIN or device key).
 router.post('/medications/:medicationId/approve-adjustment', authenticatePharmacy,
   requireCapability('inventory.adjust', { tier: 'T2', rate: 'team' }),
@@ -1227,7 +1227,7 @@ router.get('/analytics/weekly', authenticatePharmacy, authorizeRoles('MANAGER'),
   }
 });
 
-// POST /pharmacy/sales — Record a new PoS sale (P-09).
+// POST /pharmacy/sales â€” Record a new PoS sale (P-09).
 // Server prices the sale; client `total` is an optional integrity check;
 // Idempotency-Key (optional in shadow mode) makes retries safe.
 router.post(
@@ -1301,8 +1301,8 @@ router.get('/sales', authenticatePharmacy,
       page = 1, limit = 20
     } = req.query;
 
-    // sales.view.all → pharmacy-wide, with revenue stats.
-    // sales.view.own → cashierId = actor only, no revenue stats.
+    // sales.view.all â†’ pharmacy-wide, with revenue stats.
+    // sales.view.own â†’ cashierId = actor only, no revenue stats.
     const canSeeAll = (req.user.capabilities || []).includes('sales.view.all');
 
     let where = { pharmacyId: req.user.pharmacyId };
@@ -1376,7 +1376,7 @@ router.get('/sales', authenticatePharmacy,
 });
 
 
-// POST /pharmacy/sales/:id/void — Void a completed sale (P-09).
+// POST /pharmacy/sales/:id/void â€” Void a completed sale (P-09).
 // STAFF / TECHNICIAN: own sale within voidWindowMinutes. PHARMACIST / MANAGER:
 // any sale, any time. T1 step-up. Stock restored once per line.
 router.post(
@@ -1431,7 +1431,7 @@ router.post(
 );
 
 
-// POST /pharmacy/sales/:id/refund — Partial or full refund (P-09).
+// POST /pharmacy/sales/:id/refund â€” Partial or full refund (P-09).
 router.post(
   '/sales/:id/refund',
   authenticatePharmacy,
@@ -1478,7 +1478,7 @@ router.post(
   }
 );
 
-// GET /pharmacy/sales/lookup?receipt=NNN — 7-day receipt lookup (P-09).
+// GET /pharmacy/sales/lookup?receipt=NNN â€” 7-day receipt lookup (P-09).
 router.get(
   '/sales/lookup',
   authenticatePharmacy,
@@ -1509,7 +1509,7 @@ router.get(
   }
 );
 
-// POST /pharmacy/shifts/open and /close — POS shifts (P-09). SHADOW: sales
+// POST /pharmacy/shifts/open and /close â€” POS shifts (P-09). SHADOW: sales
 // without an open shift are allowed and flagged; this route does not block.
 router.post(
   '/shifts/open',

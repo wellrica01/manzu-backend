@@ -105,17 +105,17 @@ describe('Medication write permissions', () => {
     );
   });
 
-  test('DELETE /medications/:medicationId keeps authorizeRoles(MANAGER, PHARMACIST) and adds inventory.delete', () => {
+  test('DELETE /medications/:medicationId keeps authorizeRoles(MANAGER, PHARMACIST) and adds inventory.archive', () => {
     // The route file wraps across multiple lines; match the pattern loosely.
     expect(pharmacyRoutes).toMatch(
       /router\.delete\(\s*['"]\/medications\/:medicationId['"]\s*,\s*authenticatePharmacy\s*,\s*authorizeRoles\(\s*['"]MANAGER['"]\s*,\s*['"]PHARMACIST['"]\s*\)/
     );
     expect(pharmacyRoutes).toMatch(
-      /requireCapability\(\s*['"]inventory\.delete['"]/
+      /requireCapability\(\s*['"]inventory\.archive['"]/
     );
   });
 
-  // The runAuthorization tests below stay unchanged — they exercise authorizeRoles()
+  // The runAuthorization tests below stay unchanged ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â they exercise authorizeRoles()
   // directly, not the route source.
   const runAuthorization = (role, allowedRoles) => {
     const req = { user: { userId: 10, pharmacyId: 20, role } };
