@@ -197,7 +197,7 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
           });
         }
 
-        // Detection only for known accounts — recentEvents is scoped by
+        // Detection only for known accounts â€” recentEvents is scoped by
         // pharmacyId, and an unknown email has no pharmacy.
         const findings = await evaluateInline(['brute_force', 'credential_stuffing'], {
           pharmacyId: user.pharmacyId,
@@ -244,7 +244,7 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
   // Step 5: success.
   // Doc 2 section 6.1 / V9: CLOSED pharmacy refuses every login, regardless
   // of credentials. Placed after bcrypt (line 139/142) so the timing of a
-  // CLOSED-pharmacy login matches a normal login — otherwise a fast refusal
+  // CLOSED-pharmacy login matches a normal login â€” otherwise a fast refusal
   // would tell an attacker "this email belongs to a closed pharmacy", which
   // is an enumeration oracle for the pharmacy's existence. Refuse before any
   // state reset so the refusal is side-effect-free.
@@ -518,12 +518,13 @@ async function deletePharmacyUser(userId, managerId, pharmacyId) {
     before: { status: user.status },
     after: { removedLabel: user.name },
   });
-  // P-06.6c: soft delete. Row stays for history; email is NOT rewritten here
-  // (a follow-up will rewrite to removed+<id>@invalid for reuse).
+  // P-06.6c: soft delete. Row stays for history; rewrite the email so the
+  // original can be reused for a new staff member (V11, Doc 2 section 5.1).
   await pharmacyAuthRepository.updatePharmacyUser(userId, {
     status: 'REMOVED',
     removedAt: new Date(),
     removedLabel: user.name,
+    email: 'removed+' + userId + '@invalid',
   });
   console.log('User removed:', { userId, pharmacyId });
 }

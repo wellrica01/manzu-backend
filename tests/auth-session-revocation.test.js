@@ -1,5 +1,5 @@
 // tests/auth-session-revocation.test.js
-// Doc 2 §5.1 / P-04(c): the service call sites that end a session.
+// Doc 2 Â§5.1 / P-04(c): the service call sites that end a session.
 //
 // token-version-bump.test.js proves the *primitive* (tokenVersion bump +
 // refresh family revoke in one transaction).
@@ -142,6 +142,7 @@ describe('deletePharmacyUser revokes before delete', () => {
     expect(mockRepo.updatePharmacyUser).toHaveBeenCalledWith(TARGET_ID, expect.objectContaining({
       status: 'REMOVED',
       removedLabel: 'Ade',
+      email: 'removed+' + TARGET_ID + '@invalid',
     }));
     const updateCall = mockRepo.updatePharmacyUser.mock.calls[0];
     expect(updateCall[1].removedAt).toBeInstanceOf(Date);
