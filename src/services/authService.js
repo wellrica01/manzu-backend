@@ -127,39 +127,6 @@ async function loginUser({ email, pin }) {
 }
 
 
-async function registerAdmin({ name, email, password }) {
-  const existingAdmin = await prisma.adminUser.findUnique({
-    where: { email },
-  });
-  if (existingAdmin) {
-    const error = new Error('Email already registered');
-    error.status = 400;
-    throw error;
-  }
-
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-
-  const newAdmin = await prisma.adminUser.create({
-    data: {
-      name,
-      email,
-      password: hashedPassword,
-      role: 'ADMIN',
-    },
-  });
-
-  console.log('Admin registered:', { adminId: newAdmin.id });
-
-  const token = jwt.sign(
-    { adminId: newAdmin.id, role: newAdmin.role },
-    process.env.JWT_SECRET,
-    { expiresIn: '1d' }
-  );
-
-  return { token, admin: newAdmin };
-}
-
 async function loginAdmin({ email, password }) {
   const admin = await prisma.adminUser.findUnique({
     where: { email },
@@ -315,7 +282,6 @@ async function changePharmacyUserPin(userId, currentPin, newPin) {
 module.exports = {
   registerPharmacyAndUser,
   loginUser,
-  registerAdmin,
   loginAdmin,
   addPharmacyUser,
   editPharmacyUser,
