@@ -98,11 +98,18 @@ describe('stepup.service.issueStepUp (FND-08a/08c)', () => {
     expect(r.code).toBe('STEP_UP_INVALID');
   });
 
-  test('T3 scope: APPROVAL_REQUIRED (FND-08 does not issue T3)', async () => {
-    const r = await service.issueStepUp({ userId: 42, sessionId: 'sess-1', pin: PIN, scope: 'banking.manage' });
+  test('T3 scope (banking.update): APPROVAL_REQUIRED (FND-08 does not issue T3)', async () => {
+    const r = await service.issueStepUp({ userId: 42, sessionId: 'sess-1', pin: PIN, scope: 'banking.update' });
     expect(r.ok).toBe(false);
     expect(r.code).toBe('APPROVAL_REQUIRED');
     // Did not need to touch the DB for a T3 refusal.
+    expect(mockRepo.findPharmacyUserById).not.toHaveBeenCalled();
+  });
+
+  test('T3 scope (manager.transfer): APPROVAL_REQUIRED', async () => {
+    const r = await service.issueStepUp({ userId: 42, sessionId: 'sess-1', pin: PIN, scope: 'manager.transfer' });
+    expect(r.ok).toBe(false);
+    expect(r.code).toBe('APPROVAL_REQUIRED');
     expect(mockRepo.findPharmacyUserById).not.toHaveBeenCalled();
   });
 

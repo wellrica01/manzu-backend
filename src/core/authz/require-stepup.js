@@ -52,6 +52,8 @@ const security = require('../audit/security-event');
 const throttle = require('../throttle');
 const prisma = require('../database/prisma');
 
+const { isT3Scope } = require('../../domains/auth/pharmacy/stepup.service');
+
 const ISSUER = 'manzu';
 const AUDIENCE = 'stepup';
 
@@ -140,7 +142,10 @@ function requireStepUp(scope) {
         }).catch(() => {});
         return next();
       }
-      return sendError(res, 403, 'STEP_UP_REQUIRED', 'Please confirm your PIN to continue.');
+      return sendError(res, 403, 'STEP_UP_REQUIRED', 'Please confirm your PIN to continue.', {
+        tier: isT3Scope(scope) ? 'T3' : 'T2',
+        scope,
+      });
     }
 
     const verified = verifyStepUp(raw, scope);
@@ -158,7 +163,10 @@ function requireStepUp(scope) {
       const code = verified.reason === 'expired' || verified.reason === 'scope_mismatch'
         ? 'STEP_UP_REQUIRED'
         : 'STEP_UP_INVALID';
-      return sendError(res, 403, code, 'The confirmation is no longer valid.');
+      return sendError(res, 403, code, 'The confirmation is no longer valid.', {
+        tier: isT3Scope(scope) ? 'T3' : 'T2',
+        scope,
+      });
     }
 
     const token = verified.decoded;
