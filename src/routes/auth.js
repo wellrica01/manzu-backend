@@ -13,6 +13,7 @@ const express = require('express');
 const pharmacyAuthService = require('../domains/auth/pharmacy/pharmacy-auth.service');
 const { buildActorPayload } = require('../domains/auth/pharmacy/actor-payload');
 const stepupService = require('../domains/auth/pharmacy/stepup.service');
+const deviceKeyService = require('../domains/auth/pharmacy/device-key.service');
 const { deviceInfoFromRequest, deviceIdFromRequest, ipFromRequest } = require('../domains/auth/pharmacy/pharmacy-session.service');
 const adminAuthService = require('../domains/auth/admin/admin-auth.service');
 const { registerSchema, loginSchema, addUserSchema, editUserSchema, adminLoginSchema, acceptInviteSchema, createInviteUserSchema } = require('../utils/adminValidation');
@@ -251,6 +252,34 @@ router.post('/step-up', authenticatePharmacy, async (req, res) => {
   }
 });
 
+// POST /auth/challenge - issue a 60s nonce for device-bound login or T3
+// step-up (P-16). Self.devices is the capability (the caller is proving
+// possession of their own device key, not a manager action).
+router.post('/challenge', authenticatePharmacy,
+  requireCapability('self.devices', { tier: 'T0', rate: 'session' }),
+  async (req, res) => {
+    try {
+      const deviceId = deviceIdFromRequest(req);
+      if (!deviceId) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'X-Device-Id is required.' });
+      }
+      const result = await deviceKeyService.issueChallenge({
+        userId: req.user.userId,
+        deviceId,
+      });
+      return res.status(200).json({
+        nonce: result.nonce,
+        expiresAt: result.expiresAt.toISOString(),
+      });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendAuthError(res, error, req.requestId, error.status);
+      }
+      console.error('Challenge error:', { message: error.message });
+      return sendAuthError(res, error, req.requestId, 500);
+    }
+  }
+);
 
 // ============================================================================
 // P-06: invite, suspend, reactivate, pin-reset (Doc 2 section 5.2)
