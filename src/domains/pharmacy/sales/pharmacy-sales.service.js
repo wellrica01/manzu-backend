@@ -484,6 +484,23 @@ async function openShift({ actor, pharmacyId, openingCashKobo }) {
   });
 }
 
+/**
+ * P-09 follow-up: read the caller's open shift, or null. The route is what
+ * lets the mobile show "Shift open since HH:MM" instead of guessing. Shadow
+ * mode: a missing shift does not block sales.
+ */
+async function currentShift({ actor, pharmacyId }) {
+  const shift = await repo.findOpenShiftForUser(prisma, pharmacyId, actor.id);
+  if (!shift) return { shift: null };
+  return {
+    shift: {
+      id: shift.id,
+      openedAt: shift.openedAt,
+      openingCashKobo: String(shift.openingCashKobo),
+    },
+  };
+}
+
 // Shift close. Expected cash = cash sales for the shift window.
 async function closeShift({ actor, pharmacyId, countedCashKobo }) {
   const shift = await repo.findOpenShiftForUser(prisma, pharmacyId, actor.id);
