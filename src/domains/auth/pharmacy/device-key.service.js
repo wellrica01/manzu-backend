@@ -171,8 +171,48 @@ async function registerDeviceKey({ userId, deviceId, publicKey, signature, nonce
   return { ok: true };
 }
 
+
+/**
+ * Verify a signature against the caller's stored UserDevice.publicKey.
+ * Used by login (C4) and step-up (C4) — the caller has a session (or is
+ * mid-login) and a device row; the key is looked up by (userId, deviceId).
+ *
+ * Throws SIGNATURE_INVALID if no publicKey is registered for the device,
+ * if the device is revoked, or if the signature doesn't verify. Throws
+ * STEP_UP_INVALID if the challenge itself is expired/missing (so the
+ * caller can distinguish "re-authenticate" from "no key on file").
+ */
+async function verifyDeviceSignature({ userId, deviceId, nonce, signature }) {
+  if (!userId || !deviceId || !nonce || !signature) {
+    const err = new Error('Missing required fields');
+    err.status = 400;
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+  const device = await prisma.userDevice.findUnique({
+    where: { actorType_actorId_deviceId: { actorType: 'pharmacy_user', actorId: userId, deviceId } },
+    select: { id: true, publicKey: true, revokedAt: true },
+  });
+  if (!device || device.revokedAt) {
+    const err = new Error('Device not available');
+    err.status = 403;
+    err.code = 'SIGNATURE_INVALID';
+    throw err;
+  }
+  if (!device.publicKey) {
+    const err = new Error('No signing key registered for this device');
+    err.status = 403;
+    err.code = 'SIGNATURE_INVALID';
+    throw err;
+  }
+  await verifyChallenge({ userId, deviceId, nonce, signature, publicKey: device.publicKey });
+  return { ok: true };
+}
+
+
 module.exports = {
   issueChallenge,
   verifyChallenge,
   registerDeviceKey,
+  verifyDeviceSignature,
 };

@@ -23,6 +23,7 @@ const CODES = {
   FORBIDDEN_CAPABILITY: { status: 403, message: 'You do not have permission to do this.' },
   STEP_UP_REQUIRED:     { status: 403, message: 'Please confirm your PIN to continue.' },
   STEP_UP_INVALID:      { status: 403, message: 'The confirmation is no longer valid.' },
+  SIGNATURE_INVALID: { status: 403, message: 'Device signature did not verify.' },
   // Device approval (P-13b, Doc 2 section 5.5)
   DEVICE_APPROVAL_REQUIRED: { status: 403, message: 'This device is waiting for manager approval.' },
   DEVICE_DENIED:            { status: 403, message: 'This device was denied access.' },

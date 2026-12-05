@@ -11,6 +11,7 @@
 const z = require('zod');
 const express = require('express');
 const pharmacyAuthService = require('../domains/auth/pharmacy/pharmacy-auth.service');
+const pharmacyAuthRepository = require('../domains/auth/pharmacy/pharmacy-auth.repository');
 const { buildActorPayload } = require('../domains/auth/pharmacy/actor-payload');
 const stepupService = require('../domains/auth/pharmacy/stepup.service');
 const deviceKeyService = require('../domains/auth/pharmacy/device-key.service');
@@ -80,7 +81,28 @@ router.post('/register', registerLimiter, async (req, res) => {
 // POST /auth/login - Login pharmacy user
 router.post('/login', authLimiter, async (req, res) => {
   try {
-    const { email, pin } = loginSchema.parse(req.body);
+    const { email, pin, signature, nonce } = loginSchema.parse(req.body);
+    // P-16 C4: if a signature was sent, verify it against the device's
+    // stored public key BEFORE handing to loginUser. PIN is still
+    // required; this is the "PIN + device" second factor.
+    if (signature && nonce) {
+      const deviceId = deviceIdFromRequest(req);
+      if (!deviceId) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'X-Device-Id is required when signing.' });
+      }
+      // Look up the user by email first so we know the userId for the key.
+      const user = await pharmacyAuthRepository.findPharmacyUserByEmail(email);
+      if (!user) {
+        // Same timing as the invalid-email login path: return the generic
+        // auth failure. Do not disclose that the email is unknown.
+        return sendAuthError(res, Object.assign(new Error('Invalid credentials'), { status: 401, code: 'INVALID_CREDENTIALS' }), req.requestId, 401);
+      }
+      try {
+        await deviceKeyService.verifyDeviceSignature({ userId: user.id, deviceId, nonce, signature });
+      } catch (err) {
+        return sendAuthError(res, err, req.requestId, err.status || 403);
+      }
+    }
     const { token, refreshToken, user, pharmacy } = await pharmacyAuthService.loginUser({ email, pin, deviceInfo: deviceInfoFromRequest(req), meta: { deviceId: deviceIdFromRequest(req), ip: ipFromRequest(req) } });
     const payload = await buildActorPayload(user, pharmacy);
     res.status(200).json({
@@ -217,19 +239,30 @@ router.patch('/change-password', authenticatePharmacy, requireCapability('self.p
 // T3 scopes return APPROVAL_REQUIRED; FND-08 does not issue T3.
 router.post('/step-up', authenticatePharmacy, async (req, res) => {
   try {
-    const { pin, scope } = req.body || {};
-    if (!pin || typeof pin !== 'string') {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'PIN is required.' });
-    }
+    const { pin, scope, signature, nonce } = req.body || {};
     if (!scope || typeof scope !== 'string') {
       return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Scope is required.' });
+    }
+    // P-16 C4: T3 scopes need a signature + nonce (device key). T1/T2
+    // scopes need a PIN. The service decides refusal for a T3 with no
+    // signature (APPROVAL_REQUIRED); the route only enforces the shape.
+    const isT3 = stepupService.isT3Scope(scope);
+    if (!isT3 && (!pin || typeof pin !== 'string')) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'PIN is required.' });
+    }
+    if (isT3 && (!signature || typeof signature !== 'string' || !nonce || typeof nonce !== 'string')) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Signature and nonce are required for this scope.' });
     }
     const result = await stepupService.issueStepUp({
       userId: req.user.userId,
       sessionId: req.user.sid,
       pin,
       scope,
+      signature,
+      nonce,
+      deviceId: deviceIdFromRequest(req),
     });
+
     if (!result.ok) {
       const status =
         result.code === 'RATE_LIMITED' || result.code === 'ACCOUNT_LOCKED' ? 429 :

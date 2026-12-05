@@ -236,6 +236,11 @@ const loginSchema = z.object({
   pin: z.string()
     .length(6, 'PIN must be exactly 6 digits')
     .regex(/^\d{6}$/, 'PIN must contain only numbers'),
+  // P-16 C4: optional device signature. If present, the route verifies
+  // it against UserDevice.publicKey before loginUser runs. PIN is still
+  // required — "PIN + device", not "signature only".
+  signature: z.string().min(1).max(4096).optional(),
+  nonce: z.string().min(1).max(128).optional(),
 });
 
 
