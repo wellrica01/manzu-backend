@@ -1535,6 +1535,25 @@ router.post(
   }
 );
 
+// GET /pharmacy/shifts/current - the caller's open shift, or null (P-09 follow-up).
+// Shadow mode: a user without a shift can still sell; this is display state.
+router.get(
+  '/shifts/current',
+  authenticatePharmacy,
+  requireCapability('pos.shift', { tier: 'T0', rate: 'sale' }),
+  async (req, res) => {
+    try {
+      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, capabilities: req.user.capabilities || [] };
+      const result = await pharmacySalesService.currentShift({ actor, pharmacyId: req.user.pharmacyId });
+      res.status(200).json(result);
+    } catch (error) {
+      if (error && error.code && error.status) return sendError(res, error.status, error.code, error.message, { requestId: req.requestId });
+      console.error('Current shift error:', error && error.message);
+      return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
+    }
+  }
+);
+
 router.post(
   '/shifts/close',
   authenticatePharmacy,
