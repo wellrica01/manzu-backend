@@ -18,6 +18,15 @@ const { reportError, ErrorCategory } = require('../utils/error-reporter');
 
 console.log('Loaded refunds.js version: 2025-10-25-v1');
 
+// SEC-34: 'is this an admin?' must check the token type, not just the role
+// string. PharmacyUserRole also contains ADMIN (SEC-10).
+function isAdminCaller(user) {
+  return Boolean(
+    user && user.adminId && !user.pharmacyId &&
+    (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN')
+  );
+}
+
 /**
  * POST /api/refunds - Create refund request
  * 
@@ -141,7 +150,7 @@ router.get('/:id', authenticate, async (req, res) => {
     }
 
     // Verify user owns the order (unless admin)
-    if (req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+    if (!isAdminCaller(req.user)) {
       const order = await prisma.order.findUnique({
         where: { id: refund.orderId },
         select: { userId: true }
@@ -189,7 +198,7 @@ router.get('/orders/:orderId/refunds', authenticate, async (req, res) => {
     const userId = req.user.id;
 
     // Verify user owns the order (unless admin)
-    if (req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+    if (!isAdminCaller(req.user)) {
       const order = await prisma.order.findUnique({
         where: { id: orderId },
         select: { userId: true }
