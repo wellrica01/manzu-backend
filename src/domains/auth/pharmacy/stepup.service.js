@@ -53,11 +53,26 @@ const STEPUP_LOCKOUT_MINUTES = 15;
 const ISSUER = 'manzu';
 const AUDIENCE = 'stepup';
 
-// Known T3 scopes. FND-08 does not issue T3; the request gets APPROVAL_REQUIRED.
-// Doc 3 will add its own T3 scopes to this list or override the check.
+// Scopes that require a T3 second factor. FND-08 does not issue T3; a request
+// for one of these without a signature gets APPROVAL_REQUIRED.
+//
+// The set must match the actual requireStepUp(scope) calls on T3 routes in
+// routes/pharmacy.js and routes/auth.js. The route's declared capability tier
+// (via requireCapability) is the source of truth — these are the route-level
+// scope names passed to requireStepUp(), not the capability names.
+//
+//   'manager.transfer'  -> POST /api/auth/manager/transfer        (team.role.change T3)
+//   'banking.update'    -> POST /api/pharmacy/banking/setup, PUT /banking/update (banking.update T3)
+//
+// 'banking.manage' and 'team.manage' were placeholders from FND-08a; no route
+// passes them to requireStepUp, so they were dead. Kept out of the set.
+//
+// After P-16 (device-bound login) the T3 branch of issueStepUp will accept a
+// signature over a nonce instead of returning APPROVAL_REQUIRED; the set stays
+// the same, only the handling changes.
 const T3_SCOPES = new Set([
-  'banking.manage',
-  'team.manage',
+  'manager.transfer',
+  'banking.update',
 ]);
 
 function isT3Scope(scope) {
