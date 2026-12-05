@@ -41,6 +41,7 @@ const bcrypt = require('bcrypt');
 
 const repository = require('./pharmacy-auth.repository');
 const { getSecretFor } = require('../../../utils/env-validator');
+const { verifyDeviceSignature } = require('./device-key.service');
 const { currentActor } = require('../../../core/context/actor-context');
 const throttle = require('../../../core/throttle');
 const { computeLockout, isLocked } = require('../../../core/auth/lockout');
@@ -117,7 +118,7 @@ function signStepUpToken({ userId, sessionId, scope, tier }) {
  * Never throws to the caller; returns an {ok:false} shape on every failure
  * path. The route layer maps {ok:false} to sendAuthError.
  */
-async function issueStepUp({ userId, sessionId, pin, scope }) {
+async function issueStepUp({ userId, sessionId, pin, scope, signature, nonce, deviceId }) {
   // 1. Argument checks. A missing session id means the caller is not in a
   // proper session (or the token predates FND-05b2). Either way, a step-up
   // token bound to no session is not useful - refuse.
@@ -131,11 +132,21 @@ async function issueStepUp({ userId, sessionId, pin, scope }) {
   // 2. T3 is out of scope for FND-08. A T3 request is a legitimate request
   // that we cannot yet fulfil, so APPROVAL_REQUIRED is the right signal.
   if (isT3Scope(scope)) {
-    return {
-      ok: false,
-      code: 'APPROVAL_REQUIRED',
-      message: 'This action needs a second factor. It is not yet enabled.',
-    };
+    if (!signature || !nonce || !deviceId) {
+      return {
+        ok: false,
+        code: 'APPROVAL_REQUIRED',
+        message: 'This action needs a device signature. Enrol a device key to enable it.',
+      };
+    }
+    try {
+      await verifyDeviceSignature({ userId, deviceId, nonce, signature });
+    } catch (err) {
+      return { ok: false, code: err.code || 'STEP_UP_INVALID', message: err.message };
+    }
+    const expiresAt = new Date(Date.now() + STEPUP_TTL_SECONDS * 1000);
+    const token = signStepUpToken({ userId, sessionId, scope, tier: 'T3' });
+    return { ok: true, token, scope, tier: 'T3', expiresAt };
   }
 
   // 3. Throttle: five attempts per five minutes per user, then a 15-minute lock.
