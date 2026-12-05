@@ -95,23 +95,25 @@ describe('requireStepUp (FND-08b)', () => {
     expect(r.body.error).toBe('STEP_UP_REQUIRED');
   });
 
-    test('missing header on a T3 scope: 403 carries tier: T3', async () => {
+  test('missing header on a T3 scope: 403 carries details.tier = T3', async () => {
     const request = require('supertest');
     const app = buildApp('manager.transfer');
     const r = await request(app).post('/write').send({});
     expect(r.status).toBe(403);
     expect(r.body.error).toBe('STEP_UP_REQUIRED');
-    expect(r.body.tier).toBe('T3');
-    expect(r.body.scope).toBe('manager.transfer');
+    expect(r.body.details).toBeDefined();
+    expect(r.body.details.tier).toBe('T3');
+    expect(r.body.details.scope).toBe('manager.transfer');
   });
 
-  test('missing header on a T2 scope: 403 carries tier: T2', async () => {
+  test('missing header on a T2 scope: 403 carries details.tier = T2', async () => {
     const request = require('supertest');
     const app = buildApp('sales.export');
     const r = await request(app).post('/write').send({});
     expect(r.status).toBe(403);
-    expect(r.body.tier).toBe('T2');
-    expect(r.body.scope).toBe('sales.export');
+    expect(r.body.details).toBeDefined();
+    expect(r.body.details.tier).toBe('T2');
+    expect(r.body.details.scope).toBe('sales.export');
   });
 
   test('wrong scope: 403 STEP_UP_REQUIRED', async () => {
