@@ -79,7 +79,7 @@ async function findUserWithPharmacy(userId) {
  */
 async function upsertDevice({ actorType, actorId, deviceId, label, platform, lastIp }) {
   return prisma.userDevice.upsert({
-    where: { UserDevice_actor_device_key: { actorType, actorId, deviceId } },
+    where: { actorType_actorId_deviceId: { actorType, actorId, deviceId } },
     create: {
       actorType,
       actorId,
@@ -114,7 +114,7 @@ async function upsertDevice({ actorType, actorId, deviceId, label, platform, las
  */
 async function findDevice({ actorType, actorId, deviceId, tx }) {
   return (tx || prisma).userDevice.findUnique({
-    where: { UserDevice_actor_device_key: { actorType, actorId, deviceId } },
+    where: { actorType_actorId_deviceId: { actorType, actorId, deviceId } },
   });
 }
 
