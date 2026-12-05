@@ -14,6 +14,7 @@ const pharmacyAuthService = require('../domains/auth/pharmacy/pharmacy-auth.serv
 const { buildActorPayload } = require('../domains/auth/pharmacy/actor-payload');
 const stepupService = require('../domains/auth/pharmacy/stepup.service');
 const deviceKeyService = require('../domains/auth/pharmacy/device-key.service');
+const prisma = require('../core/database/prisma');
 const { deviceInfoFromRequest, deviceIdFromRequest, ipFromRequest } = require('../domains/auth/pharmacy/pharmacy-session.service');
 const adminAuthService = require('../domains/auth/admin/admin-auth.service');
 const { registerSchema, loginSchema, addUserSchema, editUserSchema, adminLoginSchema, acceptInviteSchema, createInviteUserSchema } = require('../utils/adminValidation');
@@ -23,6 +24,7 @@ const { publicRoute } = require('../core/authz/public-route');
 const { requireStepUp } = require('../core/authz/require-stepup');
 const { authLimiter, registerLimiter } = require('../middleware/rate-limiting');
 const router = express.Router();
+
 
 /**
  * Emit an error using the FND-02 contract plus the Retry-After header when
@@ -276,6 +278,56 @@ router.post('/challenge', authenticatePharmacy,
         return sendAuthError(res, error, req.requestId, error.status);
       }
       console.error('Challenge error:', { message: error.message });
+      return sendAuthError(res, error, req.requestId, 500);
+    }
+  }
+);
+
+
+// POST /auth/devices/:id/key - register or rotate a device public key
+// (P-16 C3). The caller proves possession of the private key by signing
+// the nonce they got from POST /auth/challenge. The stored key is what
+// the login/step-up verifiers check against (C4).
+router.post('/devices/:id/key', authenticatePharmacy,
+  requireCapability('self.devices', { tier: 'T0', rate: 'session' }),
+  async (req, res) => {
+    try {
+      const deviceRowId = Number(req.params.id);
+      if (!Number.isInteger(deviceRowId) || deviceRowId <= 0) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Invalid device id.' });
+      }
+      const { publicKey, signature, nonce } = req.body || {};
+      const deviceId = deviceIdFromRequest(req);
+      if (!deviceId) {
+        return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'X-Device-Id is required.' });
+      }
+
+      // The `:id` in the path is a stable handle for the UI; the actual
+      // lookup is by (actorType, userId, deviceId), which is what the
+      // header claims. If the caller passes an id that doesn't match
+      // their header, we 404 on the header lookup — never let them
+      // register a key on someone else's device row.
+      const device = await prisma.userDevice.findUnique({
+        where: { id: deviceRowId },
+        select: { actorId: true, deviceId: true },
+      });
+      if (!device || device.actorId !== req.user.userId || device.deviceId !== deviceId) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Device not found.' });
+      }
+
+      await deviceKeyService.registerDeviceKey({
+        userId: req.user.userId,
+        deviceId,
+        publicKey,
+        signature,
+        nonce,
+      });
+      return res.status(200).json({ message: 'Device key registered' });
+    } catch (error) {
+      if (error && error.code && error.status) {
+        return sendAuthError(res, error, req.requestId, error.status);
+      }
+      console.error('Register device key error:', { message: error.message });
       return sendAuthError(res, error, req.requestId, 500);
     }
   }
