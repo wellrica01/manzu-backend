@@ -48,7 +48,10 @@ async function fetchMedicationCatalog(pharmacyId, {
 
   // ===== INVENTORY-BASED FILTERS: Query MedicationAvailability table =====
   if (['stocked', 'low_stock', 'out_of_stock', 'expiring_soon'].includes(status)) {
-    const inventoryWhere = { pharmacyId };
+    
+    // Archived rows are hidden by default (P-10). The row stays so sales
+    // and audit history keep a name; there is no "show archived" filter yet.
+    const inventoryWhere = { pharmacyId, archivedAt: null };
     
     // Stock filters
     if (status === 'stocked') {

@@ -276,7 +276,19 @@ const acceptInviteSchema = z.object({
   deviceInfo: z.string().max(200).optional(),
 });
 
+
 const inviteUserSchema = z.object({});
+
+/**
+ * P-06b: create an INVITED pharmacy user and issue the first invite code.
+ * No PIN: the invitee sets it at POST /auth/invite/accept (Doc 2 §5.2).
+ * Role is one of the assignable staff roles, same as addUserSchema.
+ */
+const createInviteUserSchema = z.object({
+  name: z.string().min(1, 'User name required'),
+  email: z.string().email('Invalid email'),
+  role: z.enum(ASSIGNABLE_STAFF_ROLES, 'Role must be PHARMACIST, STAFF or TECHNICIAN'),
+});
 
 const pinResetSchema = z.object({});
 
@@ -436,8 +448,10 @@ module.exports = {
   loginSchema,
   addUserSchema,
   editUserSchema,
+  createInviteUserSchema,
   acceptInviteSchema,
   inviteUserSchema,
+  createInviteUserSchema,
   pinResetSchema,
   adminRegisterSchema,
   adminLoginSchema,

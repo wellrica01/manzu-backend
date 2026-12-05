@@ -697,6 +697,64 @@ async function createInvite(userId, createdById, pharmacyId) {
   return { code, expiresAt };
 }
 
+
+/**
+ * P-06b: create a pharmacy user in the INVITED state and issue the first
+ * invite code. Replaces the "manager types the PIN" flow of addPharmacyUser
+ * (which stays in shadow mode until X-Min-App-Version retires old builds).
+ *
+ * The PharmacyUser.password column is NOT NULL, so we store an unusable
+ * random hash. The invitee sets their own PIN at POST /auth/invite/accept,
+ * which flips the row to ACTIVE (Doc 2 §5.2).
+ *
+ * Two-step, compensating:
+ *   1. Create the user with status INVITED.
+ *   2. Call createInvite (existing). If it throws, hard-delete the user row
+ *      so we do not leave an INVITED user with no code. The delete is
+ *      best-effort: a stuck INVITED row is recoverable via
+ *      POST /users/:id/invite, so a cleanup failure is logged, not thrown.
+ *
+ * Throws EMAIL_IN_USE (409) on a duplicate email (P2002 from the unique
+ * index). Returns { user, code, expiresAt } where expiresAt is a Date.
+ */
+async function createInvitedUser({ name, email, role, pharmacyId, createdById }) {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const unusableHash = await bcrypt.hash(crypto.randomUUID(), 10);
+
+  let user;
+  try {
+    user = await pharmacyAuthRepository.createInvitedPharmacyUser({
+      name,
+      email: normalizedEmail,
+      hashedPassword: unusableHash,
+      role,
+      pharmacyId,
+      invitedById: createdById,
+    });
+  } catch (err) {
+    if (err && err.code === 'P2002') {
+      const conflict = new Error('A user with this email already exists');
+      conflict.status = HTTP_STATUS.CONFLICT;
+      conflict.code = 'EMAIL_IN_USE';
+      throw conflict;
+    }
+    throw err;
+  }
+
+  try {
+    const { code, expiresAt } = await createInvite(user.id, createdById, pharmacyId);
+    return { user, code, expiresAt };
+  } catch (err) {
+    try {
+      await pharmacyAuthRepository.deletePharmacyUser(user.id);
+    } catch (cleanupErr) {
+      console.error('createInvitedUser: orphan INVITED user', { userId: user.id, error: cleanupErr.message });
+    }
+    throw err;
+  }
+}
+
+
 /**
  * Accept an invite. Public route - the caller has no session.
  *
@@ -978,4 +1036,5 @@ module.exports = {
   reactivatePharmacyUser,
   resetPharmacyUserPin,
   transferManager,
+  createInvitedUser,
 };

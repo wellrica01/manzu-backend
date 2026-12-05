@@ -15,7 +15,7 @@ const { buildActorPayload } = require('../domains/auth/pharmacy/actor-payload');
 const stepupService = require('../domains/auth/pharmacy/stepup.service');
 const { deviceInfoFromRequest, deviceIdFromRequest, ipFromRequest } = require('../domains/auth/pharmacy/pharmacy-session.service');
 const adminAuthService = require('../domains/auth/admin/admin-auth.service');
-const { registerSchema, loginSchema, addUserSchema, editUserSchema, adminLoginSchema, acceptInviteSchema } = require('../utils/adminValidation');
+const { registerSchema, loginSchema, addUserSchema, editUserSchema, adminLoginSchema, acceptInviteSchema, createInviteUserSchema } = require('../utils/adminValidation');
 const { authenticatePharmacy, authorizeRoles } = require('../middleware/auth');
 const { requireCapability } = require('../core/authz/require-capability');
 const { publicRoute } = require('../core/authz/public-route');
@@ -292,6 +292,36 @@ router.post('/users/:userId/invite', authenticatePharmacy, authorizeRoles('MANAG
     const result = await pharmacyAuthService.createInvite(Number(userId), req.user.userId, req.user.pharmacyId);
     res.status(200).json({ message: 'Invite created', code: result.code, expiresAt: result.expiresAt.toISOString() });
   } catch (error) {
+    return sendAuthError(res, error, req.requestId, 500);
+  }
+});
+
+
+
+// POST /auth/users - Create an INVITED pharmacy user and issue the first
+// invite code (P-06b, Doc 2 §5.2). No PIN: the invitee sets it at
+// POST /auth/invite/accept. The code is returned once; it is not stored
+// in plaintext and cannot be re-read.
+router.post('/users', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('team.invite', { tier: 'T2', rate: 'team' }), async (req, res) => {
+  try {
+    const parsed = createInviteUserSchema.parse(req.body);
+    const result = await pharmacyAuthService.createInvitedUser({
+      name: parsed.name,
+      email: parsed.email,
+      role: parsed.role,
+      pharmacyId: req.user.pharmacyId,
+      createdById: req.user.userId,
+    });
+    res.status(201).json({
+      message: 'Invite created',
+      user: result.user,
+      code: result.code,
+      expiresAt: result.expiresAt.toISOString(),
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Validation error', errors: error.errors });
+    }
     return sendAuthError(res, error, req.requestId, 500);
   }
 });
