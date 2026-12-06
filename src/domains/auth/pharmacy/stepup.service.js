@@ -129,24 +129,15 @@ async function issueStepUp({ userId, sessionId, pin, scope, signature, nonce, de
     return { ok: false, code: 'STEP_UP_INVALID', message: 'Missing scope.' };
   }
 
-  // 2. T3 is out of scope for FND-08. A T3 request is a legitimate request
-  // that we cannot yet fulfil, so APPROVAL_REQUIRED is the right signal.
-  if (isT3Scope(scope)) {
-    if (!signature || !nonce || !deviceId) {
-      return {
-        ok: false,
-        code: 'APPROVAL_REQUIRED',
-        message: 'This action needs a device signature. Enrol a device key to enable it.',
-      };
-    }
-    try {
-      await verifyDeviceSignature({ userId, deviceId, nonce, signature });
-    } catch (err) {
-      return { ok: false, code: err.code || 'STEP_UP_INVALID', message: err.message };
-    }
-    const expiresAt = new Date(Date.now() + STEPUP_TTL_SECONDS * 1000);
-    const token = signStepUpToken({ userId, sessionId, scope, tier: 'T3' });
-    return { ok: true, token, scope, tier: 'T3', expiresAt };
+  // 2. T3 = T2 plus a device signature (Doc 1 S4.5, P-16). The cheap shape check
+  // comes first so a request that cannot succeed never counts as a PIN attempt.
+  const isT3 = isT3Scope(scope);
+  if (isT3 && (!signature || !nonce || !deviceId)) {
+    return {
+      ok: false,
+      code: 'APPROVAL_REQUIRED',
+      message: 'This action needs a device signature. Enrol a device key to enable it.',
+    };
   }
 
   // 3. Throttle: five attempts per five minutes per user, then a 15-minute lock.
@@ -189,7 +180,7 @@ async function issueStepUp({ userId, sessionId, pin, scope, signature, nonce, de
     };
   }
 
-  // 5. Verify the PIN. Same bcrypt cost as login and change-pin.
+  // 5. Verify the PIN. Same bcrypt cost as login and change-pin. Applies to T2 and T3.
   const pinValid = await bcrypt.compare(pin, user.password);
   if (!pinValid) {
     // 5a. Count the failure the same way login does. This feeds the existing
@@ -214,6 +205,24 @@ async function issueStepUp({ userId, sessionId, pin, scope, signature, nonce, de
     return { ok: false, code: 'STEP_UP_INVALID', message: 'PIN is incorrect.' };
   }
 
+  // 5b. T3 only: the PIN is right, now prove possession of the enrolled device key.
+  // The nonce is consumed whether or not the signature verifies (device-key.service).
+  // A bad signature does not touch failedAttempts: the PIN was correct.
+  if (isT3) {
+    try {
+      await verifyDeviceSignature({ userId, deviceId, nonce, signature });
+    } catch (err) {
+      security.record(require('../../../core/database/prisma'), {
+        action: 'security.stepup.denied',
+        entityType: 'PharmacyUser',
+        entityId: user.id,
+        severity: 'warning',
+        after: { scope, reason: 'signature_invalid', code: err.code || 'STEP_UP_INVALID' },
+      }).catch(() => {});
+      return { ok: false, code: err.code || 'STEP_UP_INVALID', message: err.message };
+    }
+  }
+
   // 6. Success. Reset the failure counter (but not a login lockout - that is
   // a separate decision, and the login path owns the reset).
   if (user.failedAttempts > 0) {
@@ -226,18 +235,19 @@ async function issueStepUp({ userId, sessionId, pin, scope, signature, nonce, de
   await throttle.reset({ class: 'stepup', key: throttleKey }).catch(() => {});
 
   // 7. Sign and return.
+  const tier = isT3 ? 'T3' : 'T2';
   const token = signStepUpToken({
     userId: user.id,
     sessionId,
     scope,
-    tier: 'T2',
+    tier,
   });
 
   return {
     ok: true,
     token,
     scope,
-    tier: 'T2',
+    tier,
     expiresAt: new Date(Date.now() + STEPUP_TTL_SECONDS * 1000).toISOString(),
   };
 }

@@ -317,6 +317,32 @@ router.post('/challenge', authenticatePharmacy,
 );
 
 
+// POST /auth/login-challenge - nonce for device-bound login (P-16 C5).
+// Public: the caller has no session yet. The nonce is useless without the device's
+// private key, and the response never reveals whether the email or a key exists
+// (see issueLoginChallenge). Same limiter as /login.
+router.post('/login-challenge', authLimiter, publicRoute('caller has no session yet; the nonce is useless without the device private key and the response is identical whether or not the email or key exists'), async (req, res) => {
+  try {
+    const deviceId = deviceIdFromRequest(req);
+    if (!deviceId) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'X-Device-Id is required.' });
+    }
+    const rawEmail = req.body && req.body.email;
+    if (typeof rawEmail !== 'string' || !rawEmail.trim() || rawEmail.length > 200) {
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Email is required.' });
+    }
+    const user = await pharmacyAuthRepository.findPharmacyUserByEmail(rawEmail.trim().toLowerCase());
+    const result = await deviceKeyService.issueLoginChallenge({ userId: user ? user.id : null, deviceId });
+    return res.status(200).json({ nonce: result.nonce, expiresAt: result.expiresAt.toISOString() });
+  } catch (error) {
+    if (error && error.code && error.status) {
+      return sendAuthError(res, error, req.requestId, error.status);
+    }
+    console.error('Login challenge error:', { message: error && error.message });
+    return sendAuthError(res, error, req.requestId, 500);
+  }
+});
+
 // POST /auth/devices/:id/key - register or rotate a device public key
 // (P-16 C3). The caller proves possession of the private key by signing
 // the nonce they got from POST /auth/challenge. The stored key is what

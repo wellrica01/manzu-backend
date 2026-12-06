@@ -210,8 +210,39 @@ async function verifyDeviceSignature({ userId, deviceId, nonce, signature }) {
 }
 
 
+/**
+ * P-16 C5: nonce for device-bound LOGIN. The caller has no session yet, so this is
+ * the unauthenticated twin of issueChallenge.
+ *
+ * Enumeration-safe: a real challenge is stored only when the user exists AND this
+ * device has a non-revoked registered key. In every other case a decoy nonce with
+ * the same shape is returned and nothing is stored, so the response does not reveal
+ * whether the email exists, or whether a key is enrolled. A decoy can never verify.
+ * Returns { nonce, expiresAt (Date) }.
+ */
+async function issueLoginChallenge({ userId, deviceId }) {
+  if (!deviceId) {
+    const err = new Error('X-Device-Id is required.');
+    err.status = 400;
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+  if (userId) {
+    const device = await prisma.userDevice.findUnique({
+      where: { actorType_actorId_deviceId: { actorType: 'pharmacy_user', actorId: userId, deviceId } },
+      select: { publicKey: true, revokedAt: true },
+    });
+    if (device && device.publicKey && !device.revokedAt) {
+      return issueChallenge({ userId, deviceId });
+    }
+  }
+  return { nonce: newNonce(), expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS) };
+}
+
+
 module.exports = {
   issueChallenge,
+  issueLoginChallenge,
   verifyChallenge,
   registerDeviceKey,
   verifyDeviceSignature,
