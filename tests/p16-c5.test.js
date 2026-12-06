@@ -3,16 +3,27 @@
 //          (2) POST /auth/login-challenge's service is enumeration-safe.
 // Unit level: no database, no network (Doc 2 section 9.3).
 
-process.env.JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
-
 const STEPUP_SECRET = 'stepup-test-secret-0123456789abcdef0123456789';
+const JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
 
-jest.mock('bcrypt', () => ({ compare: jest.fn() }), { virtual: true });
+
+jest.mock('bcrypt', () => ({ compare: jest.fn() }));
 jest.mock('../src/domains/auth/pharmacy/pharmacy-auth.repository', () => ({
   findPharmacyUserById: jest.fn(),
   updatePharmacyUser: jest.fn(async () => ({})),
 }));
-jest.mock('../src/utils/env-validator', () => ({ getSecretFor: () => 'stepup-test-secret-0123456789abcdef0123456789' }));
+jest.mock('../src/utils/env-validator', () => ({
+  getSecretFor: (k) => {
+    const key = String(k || '').toLowerCase();
+    if (key.includes('stepup') || key.includes('step-up')) {
+      return 'stepup-test-secret-0123456789abcdef0123456789';
+    }
+    if (key.includes('jwt')) {
+      return 'test-secret-0123456789abcdef0123456789abcdef-OK';
+    }
+    return process.env[k];
+  },
+}));
 jest.mock('../src/core/context/actor-context', () => ({ currentActor: () => null }));
 jest.mock('../src/core/throttle', () => ({ hit: jest.fn(), reset: jest.fn(async () => {}) }));
 jest.mock('../src/core/auth/lockout', () => ({
@@ -38,18 +49,30 @@ const throttle = require('../src/core/throttle');
 const prisma = require('../src/core/database/prisma');
 const { verifyDeviceSignature } = require('../src/domains/auth/pharmacy/device-key.service');
 const { issueStepUp } = require('../src/domains/auth/pharmacy/stepup.service');
-// The mock above replaces device-key.service for the step-up tests; the login-challenge
-// tests need the real module.
 const realDeviceKey = jest.requireActual('../src/domains/auth/pharmacy/device-key.service');
+const lockout = require('../src/core/auth/lockout');
+const securityEvent = require('../src/core/audit/security-event');
+
+// clearMocks: true + restoreMocks: true in package.json wipe mock
+// implementations before every test, so re-prime here. Env is set once,
+// unconditionally, in tests/setup.js — this file must not touch it.
+function resetEnvAndMocks() {
+  jest.clearAllMocks();
+  lockout.computeLockout.mockImplementation((n) => ({ lockedUntil: null, failures: n }));
+  lockout.isLocked.mockReturnValue(false);
+  securityEvent.record.mockResolvedValue(undefined);
+}
 
 describe('issueStepUp: T3 = PIN + device signature', () => {
   const base = { userId: 7, sessionId: 'sess-1', pin: '123456' };
   const sig = { scope: 'banking.update', signature: 'c2ln', nonce: 'n-1', deviceId: 'dev-1' };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    resetEnvAndMocks();
     throttle.hit.mockResolvedValue({ allowed: true, retryAfterMs: 0, level: 0 });
+    throttle.reset.mockResolvedValue(undefined);
     repository.findPharmacyUserById.mockResolvedValue({ id: 7, password: 'hash', failedAttempts: 0, lockedUntil: null });
+    repository.updatePharmacyUser.mockResolvedValue({});
     bcrypt.compare.mockResolvedValue(true);
     verifyDeviceSignature.mockResolvedValue({ ok: true });
   });
@@ -116,7 +139,11 @@ describe('issueLoginChallenge: enumeration-safe nonce for device-bound login', (
   const authChallenge = () => prisma.authChallenge;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    resetEnvAndMocks();
+    prisma.userDevice.findUnique.mockResolvedValue(undefined);
+    prisma.authChallenge.create.mockImplementation(async ({ data }) => data);
+    prisma.authChallenge.updateMany.mockResolvedValue({ count: 0 });
+    prisma.$transaction.mockImplementation(async (fn) => fn({ authChallenge: prisma.authChallenge }));
   });
 
   test('real challenge, stored, when the user exists and the device has an active key', async () => {
