@@ -1274,13 +1274,13 @@ router.post(
           id: sale.id,
           receiptNo: sale.receiptNo,
           status: sale.status,
-          totalKobo: sale.totalKobo,
+          totalKobo: Number(sale.totalKobo),
           paymentMethod: sale.paymentMethod,
           createdAt: sale.createdAt,
           items: (sale.saleItems || []).map((i) => ({
             medicationId: i.medicationId,
             quantity: i.quantity,
-            price: i.unitPriceKobo / 100,        // naira, legacy
+            price: Number(i.unitPriceKobo) / 100,        // naira, legacy
             name: i.nameSnapshot,
           })),
         },
@@ -1361,9 +1361,16 @@ router.get('/sales', authenticatePharmacy,
       cardSales: allSales.filter(s => s.paymentMethod === 'CARD').length,
     };
 
+    // BigInt columns cannot go through res.json(); send plain numbers.
+    const serializeSale = (s) => ({
+      ...s,
+      totalKobo: s.totalKobo == null ? null : Number(s.totalKobo),
+      discountKobo: s.discountKobo == null ? 0 : Number(s.discountKobo),
+    });
+
     res.status(200).json({
       message: 'Sales fetched',
-      sales,
+      sales: sales.map(serializeSale),
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
