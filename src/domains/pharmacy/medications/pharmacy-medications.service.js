@@ -669,10 +669,9 @@ async function adjustStock({ actor, pharmacyId, medicationId, delta, reasonCode,
         status: 'PENDING_APPROVAL',
       });
       // No stock change, no audit-yet — the audit fires on approval.
-      throw Object.assign(
-        appError('APPROVAL_REQUIRED', null, { adjustmentId: adjustment.id }),
-        { adjustmentId: adjustment.id }
-      );
+      // Return, don't throw: a throw inside $transaction rolls the pending
+      // row back and the approve call then cannot find it.
+      return { pending: adjustment };
     }
 
     await repository.setStock(tx, pharmacyId, medicationId, after);
@@ -707,6 +706,13 @@ async function adjustStock({ actor, pharmacyId, medicationId, delta, reasonCode,
 
     return { adjustment, stockAfter: after };
   });
+
+  if (result.pending) {
+    throw Object.assign(
+      appError('APPROVAL_REQUIRED', null, { adjustmentId: result.pending.id }),
+      { adjustmentId: result.pending.id }
+    );
+  }
 
   if (delta < 0) {
     await runInventoryDetection(['stock_shrinkage'], {
