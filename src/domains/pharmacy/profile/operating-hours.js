@@ -77,7 +77,7 @@ async function isWithinOperatingHours(pharmacyId, at = new Date()) {
 
   const rows = await prisma.operatingHour.findMany({
     where: { pharmacyId },
-    select: { dayOfWeek: true, openTime: true, closeTime: true, isClosed: true },
+    select: { dayOfWeek: true, openTime: true, closeTime: true },
   });
   const result = evaluateRows(rows, at);
   cache.set(pharmacyId, { cachedAt: now, result });
