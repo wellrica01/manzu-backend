@@ -47,6 +47,10 @@ function getAllowedOrigins() {
 
 function createApp() {
   const app = express();
+  app.use((req, res, next) => {
+    res.on('finish', () => console.log(req.method, req.originalUrl, res.statusCode));
+    next();
+  });
   app.set('trust proxy', 1);
 
   // 1. Request id and actor context (must be first)
