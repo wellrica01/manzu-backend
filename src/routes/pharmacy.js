@@ -1292,7 +1292,7 @@ router.post(
           ...(error.details || {}),
         });
       }
-      console.error('Record sale error:', error && error.message);
+      console.error('Record sale error:', error && error.stack);
       return sendError(res, 500, 'SERVER_ERROR', null, { requestId: req.requestId });
     }
   }
