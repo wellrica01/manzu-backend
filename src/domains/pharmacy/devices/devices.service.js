@@ -35,7 +35,12 @@ function forbidden() {
 }
 
 async function listOwnDevices(userId) {
-  return repo.listDevicesForUser({ actorType: ACTOR_TYPE, actorId: userId });
+  const rows = await repo.listDevicesForUser({ actorType: ACTOR_TYPE, actorId: userId });
+  // UserDevice.id is BigInt; res.json() cannot serialise it (Part 9 rule).
+  // listTeamDevices already does this; match it. Guard against a repo (or
+  // mock) that returns undefined — the empty list is the correct response.
+  if (!Array.isArray(rows)) return [];
+  return rows.map((d) => ({ ...d, id: String(d.id) }));
 }
 
 async function revokeOwnDevice({ userId, deviceRowId }) {

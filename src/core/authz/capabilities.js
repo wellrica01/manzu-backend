@@ -23,6 +23,7 @@ const ROLES = Object.freeze({
 const CAPABILITIES = Object.freeze([
   // Dashboard and analytics
   'dashboard.view',
+  'dashboard.ops',
   'dashboard.revenue',
   'analytics.view',
 
@@ -107,7 +108,9 @@ const CAPABILITIES = Object.freeze([
 const ROLE_CAPABILITIES = Object.freeze({
   [ROLES.STAFF]: Object.freeze(new Set([
     'dashboard.view',
+    'dashboard.ops',
     'orders.view',
+    'pos.sell',
     'inventory.view',
     'sales.view.own',
     'sales.export',
@@ -126,7 +129,9 @@ const ROLE_CAPABILITIES = Object.freeze({
   [ROLES.TECHNICIAN]: Object.freeze(new Set([
     // TECHNICIAN
     'dashboard.view',
+    'dashboard.ops',    
     'orders.view',
+    'pos.sell',
     'inventory.view',
     'sales.view.own',
     'sales.export',
@@ -147,7 +152,9 @@ const ROLE_CAPABILITIES = Object.freeze({
   ])),
   [ROLES.PHARMACIST]: Object.freeze(new Set([
     'dashboard.view',
+    'dashboard.ops',  
     'orders.view',
+    'pos.sell',
     'inventory.view',
     'sales.view.own',
     'sales.export',
@@ -176,9 +183,11 @@ const ROLE_CAPABILITIES = Object.freeze({
   [ROLES.MANAGER]: Object.freeze(new Set([
     // Full pharmacy set
     'dashboard.view',
+    'dashboard.ops',
     'dashboard.revenue',
     'analytics.view',
     'orders.view',
+    'pos.sell',
     'orders.accept',
     'orders.reject',
     'orders.cancel',

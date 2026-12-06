@@ -250,11 +250,14 @@ const REDACT = {
   POS_SALE_REFUNDED: { after: ['receiptNo', 'amountKobo', 'reasonCode', 'note', 'refundedById', 'full'] },
 
 
-  INVENTORY_RECEIVED:            { after: ['medicationId', 'quantity', 'batchNumber'] },
   INVENTORY_ADJUSTED:            { after: ['medicationId', 'before', 'after', 'delta', 'reasonCode', 'note'] },
   INVENTORY_ADJUSTMENT_APPROVED: { after: ['adjustmentId', 'medicationId', 'approvedById'] },
   INVENTORY_PRICE_CHANGED:       { after: ['medicationId', 'oldPrice', 'newPrice', 'reason'] },
   INVENTORY_ARCHIVED:            { after: ['medicationId', 'archivedById', 'stockAtArchive'] },
+  INVENTORY_RECEIVED: {
+    after: ['medicationId', 'quantity', 'batchNumber', 'adjustmentId'],
+  },
+
   
   // Post-commit notification failures. No tokens, no message body, no PII.
   ALERT_DELIVERY_FAILED: { after: ['channel', 'failedFor', 'reason'] },
