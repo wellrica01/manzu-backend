@@ -47,10 +47,19 @@ function getAllowedOrigins() {
 
 function createApp() {
   const app = express();
-  app.use((req, res, next) => {
-    res.on('finish', () => console.log(req.method, req.originalUrl, res.statusCode));
-    next();
+app.use((req, res, next) => {
+  const send = res.json.bind(res);
+  let errBody;
+  res.json = (body) => { if (res.statusCode >= 400) errBody = body; return send(body); };
+  res.on('finish', () => {
+    console.log(req.method, req.originalUrl, res.statusCode);
+    if (res.statusCode >= 400 && errBody) console.log('  ERR', JSON.stringify(errBody).slice(0, 400));
+    if (req.method !== 'GET' && req.originalUrl.startsWith('/api/pharmacy/medications')) {
+      console.log('  BODY', JSON.stringify(req.body).slice(0, 400));
+    }
   });
+  next();
+});
   app.set('trust proxy', 1);
 
   // 1. Request id and actor context (must be first)
