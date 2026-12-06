@@ -16,7 +16,7 @@ async function lockInventoryRows(tx, pharmacyId, medicationIds) {
   const ids = [...new Set(medicationIds)].sort((a, b) => a - b);
   return tx.$queryRaw`
     SELECT ma."medicationId", ma.stock, ma.price, ma."expiryDate",
-           m."name", m."prescriptionRequired"
+           m."brandName" AS "name", m."prescriptionRequired"
     FROM "MedicationAvailability" ma
     JOIN "Medication" m ON m.id = ma."medicationId"
     WHERE ma."pharmacyId" = ${pharmacyId}::int
