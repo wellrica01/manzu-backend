@@ -44,7 +44,7 @@ describe('changePrice (P-10)', () => {
     });
     expect(r.changed).toBe(true);
     expect(mockRepo.insertPriceHistory).toHaveBeenCalledWith(mockTx, {
-      medicationId: 100, oldPrice: 100, newPrice: 150, changedById: 40,
+      medicationId: 100, oldPrice: 100, newPrice: 150, changedById: 40, pharmacyId: 7,
     });
     expect(mockTx.medicationAvailability.update).toHaveBeenCalledWith({
       where: { medicationId_pharmacyId: { medicationId: 100, pharmacyId: 7 } },
