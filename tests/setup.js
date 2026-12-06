@@ -32,9 +32,11 @@ process.env.SENTRY_TRACES_SAMPLE_RATE = '0';
 process.env.SENTRY_PROFILES_SAMPLE_RATE = '0';
 
 // validateJWTSecret refuses weak or missing secrets; tests importing app.js must satisfy it.
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-  process.env.JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
-}
+// Canonical test env. Unconditional on purpose: any test file that mutates
+// these must not be able to leak a different value into a later file.
+process.env.JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
+process.env.STEPUP_SECRET = 'stepup-test-secret-0123456789abcdef0123456789';
+process.env.stepup = process.env.STEPUP_SECRET; // lowercase key used by stepup.service
 
 // Silence noise unless TEST_VERBOSE=1. console.error stays on so real errors show.
 if (process.env.TEST_VERBOSE !== '1') {
