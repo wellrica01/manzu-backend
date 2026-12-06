@@ -421,7 +421,7 @@ async function updateOrCreateMedication({
           });
         }
         await repository.insertPriceHistory(tx, {
-          medicationId, oldPrice, newPrice, changedById: effectiveActor.id || 0,
+          pharmacyId, medicationId, oldPrice, newPrice, changedById: effectiveActor.id || 0,
         });
         await createAuditLog({
           action: ACTIONS.INVENTORY_PRICE_CHANGED,
@@ -531,9 +531,16 @@ const ADJUST_REASONS = [
 
 // Receiving stock: positive delta, creates the row if it doesn't exist,
 // records a StockAdjustment with reason RECEIVED.
-async function receiveStock({ actor, pharmacyId, medicationId, quantity, batchNumber, expiryDate, note }) {
+async function receiveStock({ actor, pharmacyId, medicationId, quantity, batchNumber, expiryDate, note, price }) {
   if (!Number.isInteger(quantity) || quantity <= 0) {
     throw appError('VALIDATION_ERROR', 'Quantity must be a positive integer.');
+  }
+  let newPrice = null;
+  if (price !== undefined && price !== null && price !== '') {
+    newPrice = Number(price);
+    if (!Number.isFinite(newPrice) || newPrice <= 0) {
+      throw appError('VALIDATION_ERROR', 'Price must be a positive number.');
+    }
   }
 
   return prisma.$transaction(async (tx) => {
@@ -543,6 +550,15 @@ async function receiveStock({ actor, pharmacyId, medicationId, quantity, batchNu
 
     if (row) {
       await repository.setStock(tx, pharmacyId, medicationId, after);
+      if (newPrice !== null && row.price !== newPrice) {
+        await tx.medicationAvailability.update({
+          where: { medicationId_pharmacyId: { medicationId, pharmacyId } },
+          data: { price: newPrice },
+        });
+        await repository.insertPriceHistory(tx, {
+          pharmacyId, medicationId, oldPrice: row.price ?? null, newPrice, changedById: actor.id || 0,
+        });
+      }
       // Update batch/expiry on receive — the newest received batch wins.
       if (batchNumber !== undefined || expiryDate !== undefined) {
         await tx.medicationAvailability.update({
@@ -561,9 +577,18 @@ async function receiveStock({ actor, pharmacyId, medicationId, quantity, batchNu
           stock: quantity,
           batchNumber: batchNumber?.trim() || null,
           expiryDate: expiryDate ? new Date(expiryDate) : null,
-          price: null,
+          price: newPrice,
         },
       });
+      if (newPrice !== null) {
+        await repository.insertPriceHistory(tx, {
+          pharmacyId,
+          medicationId,
+          oldPrice: null,
+          newPrice,
+          changedById: actor.id || 0,
+        });
+      }
     }
 
     const adjustment = await repository.insertStockAdjustment(tx, {
@@ -777,7 +802,11 @@ async function changePrice({ actor, pharmacyId, medicationId, newPrice, reason }
       data: { price: newPrice },
     });
     await repository.insertPriceHistory(tx, {
-      medicationId, oldPrice, newPrice, changedById: actor.id,
+      pharmacyId,
+      medicationId,
+      oldPrice,
+      newPrice,
+      changedById: actor.id,
     });
 
     await createAuditLog({

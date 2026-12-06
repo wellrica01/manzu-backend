@@ -582,6 +582,7 @@ module.exports = {
   refundSale,
   lookupSale,
   openShift,
+  currentShift,
   closeShift,
   fetchSales,
   exportSalesCsv,

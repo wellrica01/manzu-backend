@@ -282,6 +282,7 @@ async function setStock(tx, pharmacyId, medicationId, newStock) {
 async function insertPriceHistory(tx, data) {
   return tx.priceHistory.create({
     data: {
+      pharmacyId: data.pharmacyId,
       medicationId: data.medicationId,
       price: data.newPrice,
       oldPrice: data.oldPrice,

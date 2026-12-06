@@ -860,14 +860,17 @@ router.post('/medications/:medicationId/receive', authenticatePharmacy,
   async (req, res) => {
     try {
       const { medicationId } = req.params;
-      const { quantity, batchNumber, expiryDate, note } = req.body;
+      const { quantity, batchNumber, expiryDate, note, price } = req.body;
       const actor = {
         id: req.user.userId, pharmacyId: req.user.pharmacyId,
         role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
+      if (price !== undefined && price !== null && price !== '') {
+        checkCapability(actor, 'inventory.price.edit');
+      }
       const result = await pharmacyMedicationsService.receiveStock({
         actor, pharmacyId: req.user.pharmacyId, medicationId: Number(medicationId),
-        quantity: Number(quantity), batchNumber, expiryDate, note,
+        quantity: Number(quantity), batchNumber, expiryDate, note, price,
       });
       res.status(200).json({
         message: 'Stock received',
