@@ -194,7 +194,7 @@ const ROLE_CAPABILITIES = Object.freeze({
     'orders.bulk',
     'inventory.view',
     'inventory.edit',
-  'inventory.archive',
+    'inventory.archive',
     'inventory.price.edit',
     'inventory.stock.adjust',
     'inventory.receive',
@@ -236,6 +236,10 @@ const ROLE_CAPABILITIES = Object.freeze({
     'team.devices.manage',
     'profile.edit.basic',
     'banking.update',
+    'pos.shift',
+    'sales.lookup',
+    'pos.void',
+    'pos.refund',
   ])),
 });
 

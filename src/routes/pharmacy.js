@@ -435,7 +435,7 @@ router.get('/orders', authenticatePharmacy, requireCapability('orders.view', { t
       status: value.status,
       date: value.date,
       deliveryMethod: value.deliveryMethod,
-      capabilities: req.user.capabilities || [],
+      type: 'pharmacy_user', capabilities: req.user.capabilities || [],
     });
 
     res.status(200).json(result);
@@ -703,7 +703,7 @@ router.post('/medications', authenticatePharmacy,
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
 
       // Per-field checks. POST is the "receive" route, so the inventory.receive
@@ -762,7 +762,7 @@ router.patch('/medications/:medicationId', authenticatePharmacy,
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
 
       const { error } = validateUpdateMedication({ medicationId, stock, price, receivedDate, expiryDate, batchNumber });
@@ -830,7 +830,7 @@ router.delete('/medications/:medicationId', authenticatePharmacy,
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
 
       const { error } = validateDeleteMedication({ medicationId });
@@ -863,7 +863,7 @@ router.post('/medications/:medicationId/receive', authenticatePharmacy,
       const { quantity, batchNumber, expiryDate, note } = req.body;
       const actor = {
         id: req.user.userId, pharmacyId: req.user.pharmacyId,
-        role: req.user.role, capabilities: req.user.capabilities || [],
+        role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
       const result = await pharmacyMedicationsService.receiveStock({
         actor, pharmacyId: req.user.pharmacyId, medicationId: Number(medicationId),
@@ -896,7 +896,7 @@ router.post('/medications/:medicationId/adjust', authenticatePharmacy,
       const { delta, reasonCode, note } = req.body;
       const actor = {
         id: req.user.userId, pharmacyId: req.user.pharmacyId,
-        role: req.user.role, capabilities: req.user.capabilities || [],
+        role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
       const result = await pharmacyMedicationsService.adjustStock({
         actor, pharmacyId: req.user.pharmacyId, medicationId: Number(medicationId),
@@ -928,7 +928,7 @@ router.post('/medications/:medicationId/approve-adjustment', authenticatePharmac
       const { adjustmentId } = req.body;
       const actor = {
         id: req.user.userId, pharmacyId: req.user.pharmacyId,
-        role: req.user.role, capabilities: req.user.capabilities || [],
+        role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
       const result = await pharmacyMedicationsService.approveAdjustment({
         actor, pharmacyId: req.user.pharmacyId, adjustmentId: Number(adjustmentId),
@@ -1255,7 +1255,7 @@ router.post(
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
 
       const { sale, replayed } = await pharmacySalesService.recordSale({
@@ -1409,7 +1409,7 @@ router.post(
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
 
       const sale = await pharmacySalesService.voidSale({
@@ -1461,7 +1461,7 @@ router.post(
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
       const result = await pharmacySalesService.refundSale({
         actor,
@@ -1506,7 +1506,7 @@ router.get(
         id: req.user.userId,
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
-        capabilities: req.user.capabilities || [],
+        type: 'pharmacy_user', capabilities: req.user.capabilities || [],
       };
       const sale = await pharmacySalesService.lookupSale({
         actor, pharmacyId: req.user.pharmacyId, receiptNo,
@@ -1531,7 +1531,7 @@ router.post(
   async (req, res) => {
     try {
       const { openingCashKobo } = req.body || {};
-      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, capabilities: req.user.capabilities || [] };
+      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [] };
       const shift = await pharmacySalesService.openShift({ actor, pharmacyId: req.user.pharmacyId, openingCashKobo });
       res.status(201).json({ message: 'Shift opened', shift: { id: shift.id, openedAt: shift.openedAt } });
     } catch (error) {
@@ -1550,7 +1550,7 @@ router.get(
   requireCapability('pos.shift', { tier: 'T0', rate: 'sale' }),
   async (req, res) => {
     try {
-      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, capabilities: req.user.capabilities || [] };
+      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [] };
       const result = await pharmacySalesService.currentShift({ actor, pharmacyId: req.user.pharmacyId });
       res.status(200).json(result);
     } catch (error) {
@@ -1568,7 +1568,7 @@ router.post(
   async (req, res) => {
     try {
       const { countedCashKobo } = req.body || {};
-      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, capabilities: req.user.capabilities || [] };
+      const actor = { id: req.user.userId, pharmacyId: req.user.pharmacyId, role: req.user.role, type: 'pharmacy_user', capabilities: req.user.capabilities || [] };
       const shift = await pharmacySalesService.closeShift({ actor, pharmacyId: req.user.pharmacyId, countedCashKobo });
       res.status(200).json({
         message: 'Shift closed',
