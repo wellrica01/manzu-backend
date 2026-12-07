@@ -407,12 +407,14 @@ router.post('/invite/accept', authLimiter, publicRoute('invitee has no account y
       deviceInfo: parsed.deviceInfo || deviceInfoFromRequest(req),
       meta: { deviceId: parsed.deviceId || deviceIdFromRequest(req), ip: ipFromRequest(req) },
     });
+    const actorPayload = await buildActorPayload(result.user, result.pharmacy);
     res.status(200).json({
       message: 'Invite accepted',
       token: result.token,
       refreshToken: result.refreshToken,
       user: { id: result.user.id, email: result.user.email, name: result.user.name, role: result.user.role && result.user.role.toUpperCase() },
       pharmacy: { id: result.pharmacy.id, name: result.pharmacy.name, status: result.pharmacy.status, isActive: result.pharmacy.isActive },
+      ...actorPayload,
     });
   } catch (error) {
     if (error instanceof z.ZodError) {

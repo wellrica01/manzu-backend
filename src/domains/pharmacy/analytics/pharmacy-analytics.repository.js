@@ -83,7 +83,7 @@ async function getOrderAnalytics(pharmacyId, { from, to }) {
 async function getInventoryHealth(pharmacyId) {
   // Mirrors mobile computeInventoryHealth: low = 0 < stock < 10, out = stock = 0, value = Σ stock × price
   const rows = await prisma.medicationAvailability.findMany({
-    where: { pharmacyId },
+    where: { pharmacyId, archivedAt: null },
     select: { stock: true, price: true },
   });
 

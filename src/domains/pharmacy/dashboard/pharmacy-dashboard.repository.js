@@ -176,7 +176,7 @@ async function getRecentSales(pharmacyId) {
  */
 async function getLowStockMedications(pharmacyId) {
   return await prisma.medicationAvailability.findMany({
-    where: { pharmacyId, stock: { lt: 10, gt: 0 } },
+    where: { pharmacyId, archivedAt: null, stock: { lt: 10, gt: 0 } },
     include: {
       Medication: { select: { brandName: true, form: true } },
     },

@@ -99,7 +99,7 @@ async function findMedications(pharmacyId, { skip, limit, where }) {
 }
 
 async function getInventoryStats(pharmacyId) {
-  const allInventoryWhere = { pharmacyId };
+  const allInventoryWhere = { pharmacyId, archivedAt: null };
   const today = new Date();
   const thirtyDaysFromNow = new Date();
   thirtyDaysFromNow.setDate(today.getDate() + 30);

@@ -161,7 +161,7 @@ async function addToCart({ medicationId, pharmacyId, quantity, userId }) {
 
   // Check stock availability
   const pharmacyMedication = await prisma.medicationAvailability.findFirst({
-    where: { medicationId, pharmacyId },
+    where: { medicationId, pharmacyId, archivedAt: null },
   });
 
   if (!pharmacyMedication) {
@@ -269,7 +269,7 @@ async function addBulkToCart({ userIdentifier, guestId, items, prescriptionId })
 
       // Verify stock availability
       const pharmacyMedication = await prisma.medicationAvailability.findFirst({
-        where: { medicationId, pharmacyId, stock: { gte: quantity } },
+        where: { medicationId, pharmacyId, archivedAt: null, stock: { gte: quantity } },
       });
       if (!pharmacyMedication) {
         throw new Error(`Medication ID ${medicationId} not available at pharmacy ${pharmacyId} or insufficient stock`);
