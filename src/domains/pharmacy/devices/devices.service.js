@@ -34,13 +34,27 @@ function forbidden() {
   return e;
 }
 
-async function listOwnDevices(userId) {
+async function listOwnDevices(userId, currentDeviceId) {
   const rows = await repo.listDevicesForUser({ actorType: ACTOR_TYPE, actorId: userId });
   // UserDevice.id is BigInt; res.json() cannot serialise it (Part 9 rule).
   // listTeamDevices already does this; match it. Guard against a repo (or
   // mock) that returns undefined — the empty list is the correct response.
   if (!Array.isArray(rows)) return [];
-  return rows.map((d) => ({ ...d, id: String(d.id) }));
+  // P-16 C6: a whitelist, not a spread. The raw deviceId is the device-trust bearer (the
+  // approval gate trusts the X-Device-Id header), so it is never listed; `current` is
+  // computed here instead. publicKey is reduced to a boolean.
+  return rows.map((d) => ({
+    id: String(d.id),
+    label: d.label ?? null,
+    platform: d.platform ?? null,
+    firstSeenAt: d.firstSeenAt,
+    lastSeenAt: d.lastSeenAt,
+    trusted: Boolean(d.trusted),
+    approvedAt: d.approvedAt ?? null,
+    revokedAt: d.revokedAt ?? null,
+    current: Boolean(currentDeviceId) && d.deviceId === currentDeviceId,
+    hasKey: Boolean(d.publicKey),
+  }));
 }
 
 async function revokeOwnDevice({ userId, deviceRowId }) {
