@@ -55,7 +55,7 @@ app.use((req, res, next) => {
     console.log(req.method, req.originalUrl, res.statusCode);
     if (res.statusCode >= 400 && errBody) console.log('  ERR', JSON.stringify(errBody).slice(0, 400));
     if (req.method !== 'GET' && req.originalUrl.startsWith('/api/pharmacy/medications')) {
-      console.log('  BODY', JSON.stringify(req.body).slice(0, 400));
+      console.log('  BODY', JSON.stringify(req.body ?? null).slice(0, 400));
     }
   });
   next();
