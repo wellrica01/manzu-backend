@@ -185,6 +185,10 @@ async function bumpTokenVersionAndRevoke(userId) {
   });
 }
 
+async function findDeviceById({ id, tx }) {
+  return (tx || prisma).userDevice.findUnique({ where: { id: BigInt(id) } });
+}
+
 module.exports = {
   createRefreshToken,
   findRefreshTokenByHash,
@@ -200,4 +204,5 @@ module.exports = {
   approveDevice,
   denyDevice,
   revokeDevice,
+  findDeviceById,
 };

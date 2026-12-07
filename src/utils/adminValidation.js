@@ -241,6 +241,10 @@ const loginSchema = z.object({
   // required — "PIN + device", not "signature only".
   signature: z.string().min(1).max(4096).optional(),
   nonce: z.string().min(1).max(128).optional(),
+  // Issue 7: human-readable device label from expo-device. Optional so old
+  // clients (and the device-less PIN-only flow) keep working. Capped at 120
+  // to match UserDevice.deviceInfo VarChar(120); the route trims further.
+  deviceInfo: z.string().max(120).optional(),
 });
 
 

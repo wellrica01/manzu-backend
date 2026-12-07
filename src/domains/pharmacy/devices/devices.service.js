@@ -58,7 +58,7 @@ async function listOwnDevices(userId, currentDeviceId) {
 }
 
 async function revokeOwnDevice({ userId, deviceRowId }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const device = await repo.findDeviceById({ id: deviceRowId, tx });
     if (!device || device.actorType !== ACTOR_TYPE || device.actorId !== userId) {
       throw notFound();
@@ -71,10 +71,16 @@ async function revokeOwnDevice({ userId, deviceRowId }) {
       details: { deviceId: device.deviceId, revokedById: userId, self: true },
       tx,
     });
-    // A self-service revoke does NOT sign the user out everywhere; the gate
-    // denies this device on its next request (device_ok = false).
     return { deviceId: device.deviceId, revoked: true };
   });
+  // Same as manager deny: end the sessions, so the revoke is effective even
+  // when the approval gate is off. Signs this user out everywhere.
+  try {
+    await sessionService.revokeAllForUser(userId);
+  } catch (err) {
+    console.error('Self-revoke revoke-all failed:', err && err.message);
+  }
+  return result;
 }
 
 async function listTeamDevices(pharmacyId) {
