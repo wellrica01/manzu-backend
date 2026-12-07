@@ -30,6 +30,16 @@ const PHONE_FIELDS = [
   'phone', 'phoneNumber', 'contactPhone', 'pharmacyPhone'
 ];
 
+// Cryptographic fields (P-16 device keys) must reach the verifier byte-for-byte.
+// Text sanitization corrupts them: it strips "--" from the PEM header, turns newlines
+// into spaces and encodes "/" in base64. They are exempt ONLY when the value matches
+// a tight shape that cannot carry markup or SQL; anything else is sanitized as before.
+const RAW_CRYPTO_FIELDS = {
+  'body.publicKey': /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+\/=\r\n]{80,400}-----END PUBLIC KEY-----\r?\n?$/,
+  'body.signature': /^[A-Za-z0-9+\/]{60,200}={0,2}$/,
+  'body.nonce': /^[A-Za-z0-9_-]{32,64}$/,
+};
+
 // ==================== DANGEROUS PATTERNS ====================
 
 const DANGEROUS_PATTERNS = [
@@ -221,9 +231,10 @@ function sanitizeObject(obj, parentKey = '') {
   }
 
   if (typeof obj === 'string') {
+    const rawShape = RAW_CRYPTO_FIELDS[parentKey];
+    if (rawShape && rawShape.test(obj)) return obj;
     return sanitizeString(obj, parentKey);
   }
-
   return obj;
 }
 
