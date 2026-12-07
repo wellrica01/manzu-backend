@@ -13,6 +13,14 @@ const { requireCapability } = require('../core/authz/require-capability');
 const { sendError } = require('../core/errors/send-error');
 const service = require('../domains/pharmacy/devices/devices.service');
 
+// P-16 C6: the caller's own device id, read straight from the header (same rules as
+// pharmacy-session.service deviceIdFromRequest: trimmed, 64 characters at most). Kept local
+// so this route does not depend on the session service module.
+function currentDeviceId(req) {
+  const raw = typeof req.get === 'function' ? String(req.get('x-device-id') || '').trim() : '';
+  return raw ? raw.slice(0, 64) : null;
+}
+
 function idParam(req) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -30,7 +38,7 @@ router.get('/auth/devices', authenticatePharmacy,
   requireCapability('self.devices', { tier: 'T0', rate: 'session' }),
   async (req, res) => {
     try {
-      const devices = await service.listOwnDevices(req.user.userId);
+      const devices = await service.listOwnDevices(req.user.userId, currentDeviceId(req));
       res.status(200).json({ devices });
     } catch (err) {
       return sendError(res, err.status || 500, err.code || 'SERVER_ERROR', err.message);
