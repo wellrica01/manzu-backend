@@ -86,6 +86,9 @@ describe('route modules load in real Node (Task 6 smoke gate)', () => {
       try {
         requireOne(file);
       } catch (err) {
+        if (err && err.code === 'ETIMEDOUT') {
+          throw new Error(`src/routes/${file} timed out after 60s while loading (slow machine, not a load error).`);
+        }
         const stderr = err && err.stderr ? String(err.stderr) : '(no stderr)';
         const stdout = err && err.stdout ? String(err.stdout) : '(no stdout)';
         throw new Error(

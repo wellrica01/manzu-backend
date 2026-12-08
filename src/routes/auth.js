@@ -81,14 +81,6 @@ router.post('/register', registerLimiter, async (req, res) => {
 // POST /auth/login - Login pharmacy user
 router.post('/login', authLimiter, async (req, res) => {
   try {
-    // in src/routes/auth.js login handler, before loginSchema.parse
-    console.log(
-      '[login] hasDeviceInfo=', Object.prototype.hasOwnProperty.call(req.body || {}, 'deviceInfo'),
-      'len=', (req.body?.deviceInfo || '').length,
-      'ua=', (req.get('user-agent') || '').slice(0, 40),
-      'origin=', req.get('origin') || '(none)',
-      'prefix=', String(req.body?.deviceInfo || '').slice(0, 30),
-    );
     const { email, pin, signature, nonce } = loginSchema.parse(req.body);
     // P-16 C4: if a signature was sent, verify it against the device's
     // stored public key BEFORE handing to loginUser. PIN is still
