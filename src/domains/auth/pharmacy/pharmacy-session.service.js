@@ -56,7 +56,7 @@ function pharmacyDto(pharmacy) {
 
 function deviceInfoFromRequest(req) {
   const own = req.body && typeof req.body.deviceInfo === 'string' ? req.body.deviceInfo : '';
-  const label = (own || req.get('user-agent') || '').trim().slice(0, 200);
+  const label = (own || req.get('user-agent') || '').trim().slice(0, 120);
   return label || null;
 }
 

@@ -231,6 +231,11 @@ const registerSchema = z.object({
 });
 
 
+// A device label is cosmetic (shown in "Your devices"). It must never fail a login or
+// a session refresh, so over-long values are trimmed to the UserDevice.deviceInfo
+// VarChar(120) limit instead of rejected.
+const deviceInfoField = z.string().transform((v) => v.trim().slice(0, 120)).optional();
+
 const loginSchema = z.object({
   email: z.string().email('Invalid email'),
   pin: z.string()
@@ -244,7 +249,8 @@ const loginSchema = z.object({
   // Issue 7: human-readable device label from expo-device. Optional so old
   // clients (and the device-less PIN-only flow) keep working. Capped at 120
   // to match UserDevice.deviceInfo VarChar(120); the route trims further.
-  deviceInfo: z.string().max(120).optional(),
+    // Trimmed to UserDevice.deviceInfo VarChar(120), never rejected.
+  deviceInfo: deviceInfoField,
 });
 
 
@@ -282,7 +288,7 @@ const acceptInviteSchema = z.object({
     .length(6, 'PIN must be exactly 6 digits')
     .regex(/^\d{6}$/, 'PIN must contain only numbers'),
   deviceId: z.string().max(64).optional(),
-  deviceInfo: z.string().max(200).optional(),
+  deviceInfo: deviceInfoField,
 });
 
 
