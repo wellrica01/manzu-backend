@@ -6,7 +6,16 @@
 //      regardless of what the allow-list said.
 // accountNumber is special-cased to accountNumberLast4.
 
-const { REDACT } = require('./catalogue');
+const { ACTIONS, REDACT } = require('./catalogue');
+
+// REDACT is keyed by action NAME (POS_SALE_CREATED) but events carry the action VALUE
+// ('pos.sale.created'). Looking up by value alone silently found no rule for 51 of the 90
+// actions, so their details were dropped and the activity feed printed placeholders.
+const NAME_BY_VALUE = Object.fromEntries(Object.entries(ACTIONS).map(([name, value]) => [value, name]));
+
+function ruleFor(action) {
+  return REDACT[action] || REDACT[NAME_BY_VALUE[action]] || {};
+}
 
 // Fields that must never appear in an audit event, regardless of action.
 const SECRET_KEYS = new Set([
@@ -73,7 +82,7 @@ function pickAllowed(value, allowList) {
 // If the action has no REDACT entry, both sides are scrubbed by SECRET_KEYS
 // only - a safe default that still cannot leak a secret.
 function redactFor(action, before, after) {
-  const rule = REDACT[action] || {};
+  const rule = ruleFor(action);
   const outBefore = rule.before ? pickAllowed(before, rule.before) : undefined;
   const outAfter = rule.after ? pickAllowed(after, rule.after) : undefined;
   return {

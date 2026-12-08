@@ -10,15 +10,24 @@ const storage = new AsyncLocalStorage();
 
 /**
  * Run `fn` with the given context (requestId + optional actor).
- * Never overwrite an existing context — a request may nest service calls
- * that re-enter runWithContext; the outermost wins.
+ * An existing actor is never overwritten (a request may nest service calls that re-enter
+ * runWithContext; the outermost actor wins). If the outer context has no actor yet, the
+ * actor is added to it.
  */
 function runWithContext(ctx, fn) {
   const existing = storage.getStore();
-  if (existing) {
+  if (!existing) {
+    return storage.run(Object.freeze({ ...ctx }), fn);
+  }
+  // The request-id middleware opens a context first (requestId only, no actor). The auth
+  // middleware then calls this with the actor. Returning early here dropped that actor, so
+  // currentActor() was null for the whole request: every audit row was attributed to
+  // 'system' and idempotency was skipped. An actor that is ALREADY set is never replaced
+  // (outermost wins); a missing one is added.
+  if (existing.actor || !ctx || !ctx.actor) {
     return fn();
   }
-  return storage.run(Object.freeze({ ...ctx }), fn);
+  return storage.run(Object.freeze({ ...existing, actor: ctx.actor }), fn);
 }
 
 /**

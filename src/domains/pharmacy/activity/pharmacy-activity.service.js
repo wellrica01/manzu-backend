@@ -47,6 +47,10 @@ function prefixesForCategory(category) {
 // ---------------------------------------------------------------------------
 const fmtNaira = (kobo) => `\u20a6${(Number(kobo || 0) / 100).toFixed(2)}`;
 const fmtShort = (v) => (v == null ? '—' : String(v));
+// Join the parts that exist; a field the event never recorded is left out, not shown as '—'.
+const has = (v) => v != null && v !== '';
+const joinParts = (...parts) => parts.filter(Boolean).join(' · ');
+const medLabel = (a) => (has(a.medicationId) ? `med ${a.medicationId}` : '');
 
 const ACTION_META = {
   // Order lifecycle
@@ -123,18 +127,18 @@ const ACTION_META = {
   DEVICE_REVOKED:  { sev: 'info', s: () => 'Device revoked' },
 
   // POS
-  POS_SALE_CREATED:       { sev: 'info',    s: (a) => `Sale #${fmtShort(a.receiptNo)} · ${fmtNaira(a.totalKobo)}` },
+  POS_SALE_CREATED:       { sev: 'info',    s: (a) => joinParts(has(a.receiptNo) ? `Sale #${a.receiptNo}` : 'Sale recorded', has(a.totalKobo) && fmtNaira(a.totalKobo)) },
   POS_TOTAL_MISMATCH:     { sev: 'warning', s: (a) => `Sale total mismatch · expected ${fmtNaira(a.expected)}` },
   POS_NO_IDEMPOTENCY_KEY: { sev: 'info',    s: () => 'Sale without idempotency key (old build)' },
-  POS_SALE_VOIDED:        { sev: 'warning', s: (a) => `Sale #${fmtShort(a.receiptNo)} voided · ${fmtShort(a.reasonCode)}` },
-  POS_SALE_REFUNDED:      { sev: 'info',    s: (a) => `Sale #${fmtShort(a.receiptNo)} refunded · ${fmtNaira(a.amountKobo)}` },
+  POS_SALE_VOIDED:        { sev: 'warning', s: (a) => joinParts(has(a.receiptNo) ? `Sale #${a.receiptNo} voided` : 'Sale voided', has(a.reasonCode) && a.reasonCode) },
+  POS_SALE_REFUNDED:      { sev: 'info',    s: (a) => joinParts(has(a.receiptNo) ? `Sale #${a.receiptNo} refunded` : 'Sale refunded', has(a.amountKobo) && fmtNaira(a.amountKobo)) },
 
   // Inventory
-  INVENTORY_RECEIVED:            { sev: 'info',    s: (a) => `Stock received · +${fmtShort(a.quantity)} × med ${fmtShort(a.medicationId)}${a.batchNumber ? ` · batch ${a.batchNumber}` : ''}` },
-  INVENTORY_ADJUSTED:            { sev: 'warning', s: (a) => `Stock adjusted · ${a.delta > 0 ? '+' : ''}${fmtShort(a.delta)} × med ${fmtShort(a.medicationId)} · ${fmtShort(a.reasonCode)}` },
+  INVENTORY_RECEIVED:            { sev: 'info',    s: (a) => joinParts('Stock received', has(a.quantity) ? `+${a.quantity} × ${medLabel(a) || 'item'}` : medLabel(a), a.batchNumber && `batch ${a.batchNumber}`) },
+  INVENTORY_ADJUSTED:            { sev: 'warning', s: (a) => joinParts('Stock adjusted', has(a.delta) ? `${a.delta > 0 ? '+' : ''}${a.delta} × ${medLabel(a) || 'item'}` : medLabel(a), has(a.reasonCode) && a.reasonCode) },
   INVENTORY_ADJUSTMENT_APPROVED: { sev: 'info',    s: (a) => `Adjustment approved · #${fmtShort(a.adjustmentId)}` },
-  INVENTORY_PRICE_CHANGED:       { sev: 'warning', s: (a) => `Price ${fmtShort(a.oldPrice)} → ${fmtShort(a.newPrice)} · med ${fmtShort(a.medicationId)}` },
-  INVENTORY_ARCHIVED:            { sev: 'info',    s: (a) => `Medication archived · med ${fmtShort(a.medicationId)}${a.stockAtArchive ? ` · ${a.stockAtArchive} in stock` : ''}` },
+  INVENTORY_PRICE_CHANGED:       { sev: 'warning', s: (a) => joinParts(has(a.oldPrice) && has(a.newPrice) ? `Price ${a.oldPrice} → ${a.newPrice}` : 'Price changed', medLabel(a)) },
+  INVENTORY_ARCHIVED:            { sev: 'info',    s: (a) => joinParts('Medication archived', medLabel(a), a.stockAtArchive ? `${a.stockAtArchive} in stock` : '') },
 
   // Alert delivery failures (P-11 digest cron)
   ALERT_DELIVERY_FAILED: { sev: 'warning', s: (a) => `Alert delivery failed · ${fmtShort(a.channel)}${a.failedFor ? ` · ${a.failedFor}` : ''}` },
@@ -257,7 +261,13 @@ function shapeEvent(ev) {
   const meta = Object.entries(ACTIONS).find(([, v]) => v === ev.action);
   const key = meta ? meta[0] : null;
   const m = key ? ACTION_META[key] : null;
-  const summary = m ? m.s(ev.after || {}) : String(ev.action);
+  // Rows written before the allow-list fix have no details, but the entity id is the
+  // medication id for inventory events, so the label can still be recovered.
+  let after = ev.after || {};
+  if (after.medicationId == null && ev.entityType === 'MedicationAvailability' && ev.entityId != null) {
+    after = { ...after, medicationId: ev.entityId };
+  }
+  const summary = m ? m.s(after) : String(ev.action);
   return {
     id: ev.id.toString(),
     occurredAt: ev.occurredAt,
