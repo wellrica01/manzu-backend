@@ -30,7 +30,8 @@ const PHONE_FIELDS = [
   'phone', 'phoneNumber', 'contactPhone', 'pharmacyPhone'
 ];
 
-// Cryptographic fields (P-16 device keys) must reach the verifier byte-for-byte.
+// Fields that must reach their consumer byte-for-byte: P-16 device-key crypto fields and the
+// device label. (Crypto fields must reach the verifier byte-for-byte.)
 // Text sanitization corrupts them: it strips "--" from the PEM header, turns newlines
 // into spaces and encodes "/" in base64. They are exempt ONLY when the value matches
 // a tight shape that cannot carry markup or SQL; anything else is sanitized as before.
@@ -38,6 +39,11 @@ const RAW_CRYPTO_FIELDS = {
   'body.publicKey': /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+\/=\r\n]{80,400}-----END PUBLIC KEY-----\r?\n?$/,
   'body.signature': /^[A-Za-z0-9+\/]{60,200}={0,2}$/,
   'body.nonce': /^[A-Za-z0-9_-]{32,64}$/,
+  // Device label ("Infinix X6728B (Android 15)"): shown as plain text, never as HTML.
+  // HTML-encoding turned every "/" into "&#x2F;", which both inflated the length past the
+  // zod cap (login 400) and stored gibberish. The shape below has no <, >, &, quote or
+  // backtick, so it cannot carry markup.
+  'body.deviceInfo': /^[A-Za-z0-9 ._,:()+\/-]{1,200}$/,
 };
 
 // ==================== DANGEROUS PATTERNS ====================

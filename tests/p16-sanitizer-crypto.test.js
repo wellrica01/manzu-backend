@@ -21,3 +21,16 @@ describe('sanitizer leaves device-key crypto fields intact', () => {
     expect(body.signature).not.toContain('<script>');
   });
 });
+describe('device label survives the sanitizer', () => {
+  it('keeps slashes and colons instead of HTML-encoding them', () => {
+    const label = 'Infinix X6728B (Android 15)';
+    const fp = 'INFINIX Infinix X6728B Infinix/X6728B-OP/Infinix-X6728B:15/AP3A.240905.015.A2/185001:user/release-keys';
+    expect(sanitizeObject({ deviceInfo: label }, 'body').deviceInfo).toBe(label);
+    expect(sanitizeObject({ deviceInfo: fp }, 'body').deviceInfo).toBe(fp);
+  });
+
+  it('still sanitizes a hostile label', () => {
+    const out = sanitizeObject({ deviceInfo: '<img src=x onerror=alert(1)>' }, 'body').deviceInfo;
+    expect(out).not.toContain('<img');
+  });
+});

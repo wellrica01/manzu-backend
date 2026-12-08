@@ -87,7 +87,7 @@ async function listTeamDevices(pharmacyId) {
   // UserDevice.actorId is a plain int with no Prisma relation to PharmacyUser,
   // so this is a raw join, not a relation include.
   const rows = await prisma.$queryRaw`
-    SELECT d.*, u.name AS user_name, u.role AS user_role, u.status AS user_status
+    SELECT d.*, u.id AS user_id, u.name AS user_name, u.email AS user_email, u.role AS user_role, u.status AS user_status
     FROM "UserDevice" d
     JOIN "PharmacyUser" u ON u.id = d."actorId" AND d."actorType" = 'pharmacy_user'
     WHERE u."pharmacyId" = ${pharmacyId}::int
@@ -100,10 +100,12 @@ async function listTeamDevices(pharmacyId) {
     platform: d.platform,
     trusted: d.trusted,
     revoked: d.revokedAt !== null,
+    // The app reads revokedAt (a denied phone must show "Denied", not "Pending").
+    revokedAt: d.revokedAt ?? null,
     firstSeenAt: d.firstSeenAt,
     lastSeenAt: d.lastSeenAt,
     approvedAt: d.approvedAt,
-    user: { name: d.user_name, role: d.user_role, status: d.user_status },
+    user: { id: d.user_id, name: d.user_name, email: d.user_email, role: d.user_role, status: d.user_status },
   }));
 }
 
