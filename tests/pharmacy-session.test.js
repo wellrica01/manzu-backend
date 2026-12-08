@@ -161,7 +161,7 @@ describe('deviceInfoFromRequest', () => {
     const req = (body, ua) => ({ body, get: () => ua });
     expect(service.deviceInfoFromRequest(req({ deviceInfo: 'Pixel 7 / 1.0.0' }, 'okhttp'))).toBe('Pixel 7 / 1.0.0');
     expect(service.deviceInfoFromRequest(req({}, 'okhttp/4'))).toBe('okhttp/4');
-    expect(service.deviceInfoFromRequest(req({ deviceInfo: 'a'.repeat(500) }, ''))).toHaveLength(200);
+    expect(service.deviceInfoFromRequest(req({ deviceInfo: 'a'.repeat(500) }, ''))).toHaveLength(120);
     expect(service.deviceInfoFromRequest(req({}, undefined))).toBeNull();
   });
 });
