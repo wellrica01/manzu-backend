@@ -40,6 +40,10 @@ const service = require('../src/domains/auth/pharmacy/pharmacy-auth.service');
 const { byId } = require('../src/core/detection/rules');
 const { ACTIONS } = require('../src/core/audit/catalogue');
 
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
 const NOW = new Date('2026-12-04T12:00:00Z');
 
 function ctx(over = {}) {
@@ -94,6 +98,7 @@ test('8th failure delivers brute_force exactly once', async () => {
   await expect(
     service.loginUser({ email: 'a@b.co', pin: '111111', deviceInfo: {}, meta: { ip: '1.2.3.4' } }),
   ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+  await flush();
 
   expect(evaluatorMock.evaluateInline).toHaveBeenCalledWith(
     ['brute_force', 'credential_stuffing'],
@@ -115,6 +120,7 @@ test('7th failure does not deliver (rule returns null below 8)', async () => {
   await expect(
     service.loginUser({ email: 'a@b.co', pin: '111111', deviceInfo: {}, meta: { ip: '1.2.3.4' } }),
   ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+  await flush();
 
   expect(alertMock.deliver).not.toHaveBeenCalled();
 });
@@ -125,6 +131,7 @@ test('unknown email writes the event but never runs detection', async () => {
   await expect(
     service.loginUser({ email: 'nobody@x.co', pin: '111111', deviceInfo: {}, meta: { ip: '9.9.9.9' } }),
   ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+  await flush();
 
   expect(evaluatorMock.evaluateInline).not.toHaveBeenCalled();
   expect(securityMock.record).toHaveBeenCalledWith(

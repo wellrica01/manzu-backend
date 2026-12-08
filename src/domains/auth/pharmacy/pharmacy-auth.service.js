@@ -102,6 +102,87 @@ function ipHashOf(meta) {
   return createHash('sha256').update(ip).digest('hex').slice(0, 32);
 }
 
+
+
+// P-12 hook #5, deferred. Runs after the 401 has been decided, so none of it
+// can affect the response or its timing. All best-effort.
+async function runFailureSideEffects({ user, nextFailures, lockout, email, meta }) {
+  try {
+    const security = require('../../../core/audit/security-event');
+    const prismaDb = require('../../../core/database/prisma');
+
+    if (!user) {
+      // Unknown email: record for visibility only. No pharmacy-scoped
+      // detection (recentEvents is scoped by pharmacyId); the auth_ip
+      // middleware limiter is the defence here.
+      await security.record(prismaDb, {
+        action: ACTIONS.AUTH_LOGIN_FAILED,
+        severity: 'warning',
+        entityType: 'PharmacyUser',
+        entityId: null,
+        after: {
+          accountKey: accountKeyOf(email),
+          ipHash: ipHashOf(meta),
+          reason: 'unknown_email',
+        },
+      }, { skipFlood: true });
+      return;
+    }
+
+    const actor = { id: user.id, role: user.role, label: `user:${user.id}` };
+
+    // Every failure is recorded (skipFlood: a stuffing burst is the signal,
+    // not noise).
+    await security.record(prismaDb, {
+      action: ACTIONS.AUTH_LOGIN_FAILED,
+      severity: 'warning',
+      entityType: 'PharmacyUser',
+      entityId: user.id,
+      after: {
+        accountKey: accountKeyOf(email),
+        ipHash: ipHashOf(meta),
+        reason: 'bad_pin',
+      },
+    }, { skipFlood: true });
+
+    // Feed events for lockout escalation. Detection owns the alert; these
+    // only render in the activity feed.
+    if (lockout && lockout.severity === 'notify') {
+      security.record(prismaDb, {
+        action: 'auth.account.lockout.warning',
+        severity: 'warning',
+        entityType: 'PharmacyUser',
+        entityId: user.id,
+        after: { failedAttempts: nextFailures, minutes: lockout.minutes },
+      }).catch(() => {});
+    } else if (lockout && lockout.severity === 'critical') {
+      security.notify({
+        action: 'auth.account.locked',
+        severity: 'critical',
+        entityType: 'PharmacyUser',
+        entityId: user.id,
+        after: { failedAttempts: nextFailures, minutes: lockout.minutes },
+      });
+    }
+
+    // Detection only for known accounts.
+    const findings = await evaluateInline(['brute_force', 'credential_stuffing'], {
+      pharmacyId: user.pharmacyId,
+      actor,
+      throttle: { count: nextFailures, level: 0, allowed: false, retryAfterMs: 0 },
+      event: {
+        action: ACTIONS.AUTH_LOGIN_FAILED,
+        occurredAt: new Date(),
+        payload: { accountKey: accountKeyOf(email), ipHash: ipHashOf(meta), reason: 'bad_pin' },
+      },
+    });
+    if (findings.length > 0) {
+      await alert.deliver(findings, { pharmacyId: user.pharmacyId, actor });
+    }
+  } catch (_) { /* best-effort */ }
+}
+
+
 /**
  * Login pharmacy user (FND-07b2).
  *
@@ -143,10 +224,17 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
     isPinValid = false;
   }
 
-  if (!user || !isPinValid) {
+   if (!user || !isPinValid) {
+    // Only the lockout write stays on the response path: it is correctness
+    // (the next attempt must see it). Audit, detection and alerting run after
+    // the 401 is decided, so response time does not depend on whether the
+    // email belongs to a real account (SEC-04).
+    let nextFailures = 0;
+    let lockout = null;
+
     if (user) {
-      const nextFailures = Number(user.failedAttempts || 0) + 1;
-      const lockout = computeLockout(nextFailures);
+      nextFailures = Number(user.failedAttempts || 0) + 1;
+      lockout = computeLockout(nextFailures);
       try {
         await pharmacyAuthRepository.updatePharmacyUser(user.id, {
           failedAttempts: nextFailures,
@@ -155,86 +243,22 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
       } catch (writeErr) {
         console.error('Failed to record failed login:', { message: writeErr.message });
       }
-
-      // P-12 hook #5. All best-effort; none of this can affect the 401.
-      try {
-        const security = require('../../../core/audit/security-event');
-        const prismaDb = require('../../../core/database/prisma');
-
-        // Every failure is recorded (skipFlood: a stuffing burst is the
-        // signal, not noise). Known accounts carry pharmacyId via the actor
-        // context; unknown emails do not, and are covered by the auth_ip
-        // middleware limiter instead.
-        await security.record(prismaDb, {
-          action: ACTIONS.AUTH_LOGIN_FAILED,
-          severity: 'warning',
-          entityType: 'PharmacyUser',
-          entityId: user.id,
-          after: {
-            accountKey: accountKeyOf(email),
-            ipHash: ipHashOf(meta),
-            reason: 'bad_pin',
-          },
-        }, { skipFlood: true });
-
-        // Feed events for lockout escalation. Detection owns the alert;
-        // these do not alert, they only render in the activity feed.
-        if (lockout.severity === 'notify') {
-          security.record(prismaDb, {
-            action: 'auth.account.lockout.warning',
-            severity: 'warning',
-            entityType: 'PharmacyUser',
-            entityId: user.id,
-            after: { failedAttempts: nextFailures, minutes: lockout.minutes },
-          }).catch(() => {});
-        } else if (lockout.severity === 'critical') {
-          security.notify({
-            action: 'auth.account.locked',
-            severity: 'critical',
-            entityType: 'PharmacyUser',
-            entityId: user.id,
-            after: { failedAttempts: nextFailures, minutes: lockout.minutes },
-          });
-        }
-
-        // Detection only for known accounts â€” recentEvents is scoped by
-        // pharmacyId, and an unknown email has no pharmacy.
-        const findings = await evaluateInline(['brute_force', 'credential_stuffing'], {
-          pharmacyId: user.pharmacyId,
-          actor: { id: user.id, role: user.role, label: `user:${user.id}` },
-          throttle: { count: nextFailures, level: 0, allowed: false, retryAfterMs: 0 },
-          event: {
-            action: ACTIONS.AUTH_LOGIN_FAILED,
-            occurredAt: new Date(),
-            payload: { accountKey: accountKeyOf(email), ipHash: ipHashOf(meta), reason: 'bad_pin' },
-          },
-        });
-        if (findings.length > 0) {
-          await alert.deliver(findings, {
-            pharmacyId: user.pharmacyId,
-            actor: { id: user.id, role: user.role, label: `user:${user.id}` },
-          });
-        }
-      } catch (_) { /* never break the login rejection */ }
-    } else {
-      // Unknown email: record it for visibility, but no pharmacy-scoped
-      // detection. The auth_ip middleware limiter is the defence here.
-      try {
-        const security = require('../../../core/audit/security-event');
-        const prismaDb = require('../../../core/database/prisma');
-        await security.record(prismaDb, {
-          action: ACTIONS.AUTH_LOGIN_FAILED,
-          severity: 'warning',
-          entityType: 'PharmacyUser',
-          entityId: null,
-          after: {
-            accountKey: accountKeyOf(email),
-            ipHash: ipHashOf(meta),
-            reason: 'unknown_email',
-          },
-        }, { skipFlood: true });
-      } catch (_) { /* never break the login rejection */ }
     }
+
+    // Snapshot what the deferred work needs, so it never touches mutable state.
+    const failureCtx = {
+      user: user
+        ? { id: user.id, role: user.role, pharmacyId: user.pharmacyId }
+        : null,
+      nextFailures,
+      lockout,
+      email,
+      meta,
+    };
+    setImmediate(() => {
+      runFailureSideEffects(failureCtx).catch(() => { /* never break the login rejection */ });
+    });
+
     const error = new Error('Invalid email or PIN');
     error.status = HTTP_STATUS.UNAUTHORIZED;
     error.code = ERROR_CODES.INVALID_CREDENTIALS;
@@ -815,7 +839,10 @@ async function acceptInvite({ email, code, pin, deviceInfo, meta }) {
     after: {},
   });
 
-  const updatedUser = await pharmacyAuthRepository.findPharmacyUserById(invite.userId);
+  // findPharmacyUserById does not load the Pharmacy relation, so the route got
+  // pharmacy: undefined and crashed (500) AFTER the account was activated. The by-email
+  // lookup includes Pharmacy, exactly as loginUser relies on.
+  const updatedUser = await pharmacyAuthRepository.findPharmacyUserByEmail(invite.PharmacyUser.email);
   const { token, refreshToken } = await sessionService.startSession(updatedUser, deviceInfo, {}, meta || {});
 
   console.log('Invite accepted:', { userId: invite.userId });

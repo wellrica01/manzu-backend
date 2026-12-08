@@ -36,6 +36,12 @@ jest.mock('../src/domains/auth/pharmacy/pharmacy-session.service', () => mockSes
 const memoryStore = require('../src/core/throttle/memory-store');
 const authService = require('../src/domains/auth/pharmacy/pharmacy-auth.service');
 
+
+// The deferred side effects run in setImmediate and chain several awaits.
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
 const REAL_HASH = bcrypt.hashSync('123456', 10);
 
 function userRow(overrides = {}) {
@@ -52,7 +58,8 @@ function userRow(overrides = {}) {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await flush();            // let the previous test's deferred work finish
   memoryStore._resetAll();
   jest.clearAllMocks();
   jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -66,6 +73,7 @@ function time(promise) {
     () => Number(process.hrtime.bigint() - start) / 1e6
   );
 }
+
 
 describe('equal-time login (SEC-04)', () => {
   test('unknown email vs wrong PIN: within a factor of 3', async () => {
@@ -172,6 +180,7 @@ describe('equal-time login (SEC-04)', () => {
     mockRepo.findPharmacyUserByEmail.mockResolvedValue(userRow);
     mockRepo.updatePharmacyUser.mockResolvedValue({});
     await authService.loginUser({ email: 'x@y.com', pin: '000000' }).catch(() => {});
+    await flush();
     // P-12 hook #5: every failure writes AUTH_LOGIN_FAILED, and the 8th also
     // writes the lockout warning. Two records, both expected.
     expect(security.record).toHaveBeenCalledTimes(2);
@@ -191,6 +200,7 @@ describe('equal-time login (SEC-04)', () => {
     mockRepo.findPharmacyUserByEmail.mockResolvedValue(userRow);
     mockRepo.updatePharmacyUser.mockResolvedValue({});
     await authService.loginUser({ email: 'x@y.com', pin: '000000' }).catch(() => {});
+    await flush();
     expect(security.notify).toHaveBeenCalledTimes(1);
     const evt = security.notify.mock.calls[0][0];
     expect(evt.action).toBe('auth.account.locked');
