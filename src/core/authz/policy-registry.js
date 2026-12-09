@@ -134,6 +134,7 @@ const MOUNTS = [
   { prefix: '/api/pharmacy',       file: 'pharmacy-activity.js' },
   { prefix: '/api/auth',           file: 'session.js' },
   { prefix: '/api/auth',           file: 'auth.js' },
+  { prefix: '/api/admin/auth',     file: 'admin-auth.js' },
   { prefix: '/api/admin',          file: 'admin.js' },
   { prefix: '/api/consent',        file: 'consent.js' },
   { prefix: '/api',                file: 'devices.js' },

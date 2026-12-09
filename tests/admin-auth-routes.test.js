@@ -4,13 +4,13 @@ const express = require('express');
 jest.mock('../src/middleware/rate-limiting', () => ({
   authLimiter: (req, res, next) => next(),
   sessionLimiter: (req, res, next) => next(),
-}), { virtual: true });
-jest.mock('../src/domains/auth/admin/admin-auth.service', () => ({ loginAdmin: jest.fn() }), { virtual: true });
-jest.mock('../src/domains/auth/admin/admin-session.service', () => ({ refreshSession: jest.fn(), logout: jest.fn() }), { virtual: true });
+}));
+jest.mock('../src/domains/auth/admin/admin-auth.service', () => ({ loginAdmin: jest.fn() }));
+jest.mock('../src/domains/auth/admin/admin-session.service', () => ({ refreshSession: jest.fn(), logout: jest.fn() }));
 jest.mock('../src/utils/adminValidation', () => {
   const z = require('zod');
   return { adminLoginSchema: z.object({ email: z.string().email(), password: z.string().min(1) }) };
-}, { virtual: true });
+});
 
 const authService = require('../src/domains/auth/admin/admin-auth.service');
 const sessionService = require('../src/domains/auth/admin/admin-session.service');

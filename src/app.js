@@ -1,4 +1,4 @@
-﻿// src/app.js
+// src/app.js
 // Exports createApp() only. No env load, no Sentry init, no cron, no listen.
 // Those live in src/server.js. Tests can now `require('./src/app')` safely.
 
@@ -21,6 +21,7 @@ const pharmacyRoutes = require('./routes/pharmacy');
 const authRoutes = require('./routes/auth');
 const sessionRoutes = require('./routes/session');
 const adminRoutes = require('./routes/admin');
+const adminAuthRoutes = require('./routes/admin-auth');
 const consentRoutes = require('./routes/consent');
 const refundRoutes = require('./routes/refunds');
 const deviceRoute = require('./routes/devices');
@@ -244,6 +245,7 @@ app.use((req, res, next) => {
   // successful login does not consume the login throttle budget. Register
   // has its own limiter.
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin/auth', adminAuthRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/consent', consentRoutes);
   app.use('/api/refunds', refundRoutes);
