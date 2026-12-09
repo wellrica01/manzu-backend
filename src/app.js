@@ -107,6 +107,7 @@ app.use((req, res, next) => {
       'x-guest-id',
       'x-device-id',
       'x-app-version',
+      'x-client',
       'x-step-up',
       'idempotency-key',
     ],

@@ -16,6 +16,7 @@
 // admin.* capability."
 
 const { roleHasCapability, knownCapability } = require('./capabilities');
+const { isWebActor, webAllowsCapability } = require('./web-client');
 
 const ADMIN_CAPABILITY_PREFIX = 'admin.';
 
@@ -80,6 +81,9 @@ function can(actor, capability, resource) {
   // admin.* capabilities from ROLE_CAPABILITIES in the admin module. Since
   // the pharmacy module does not seed admin capabilities, deny here.
   if (isAdminCap) return false;
+
+  // P-17: a web token holds only the web capability set, whatever the role grants.
+  if (isWebActor(actor) && !webAllowsCapability(capability)) return false;
 
   // Pharmacy: capability must be granted to the role, and any resource
   // check must pass.

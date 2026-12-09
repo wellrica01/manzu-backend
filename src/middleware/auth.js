@@ -41,6 +41,7 @@ const { runWithContext } = require('../core/context/actor-context');
 const security = require('../core/audit/security-event');
 const { pharmacyStatusDenial } = require('./pharmacy-status');
 const { capabilitiesForRole } = require('../core/authz/capabilities');
+const { capabilitiesForClient, isWebRouteAllowed, WEB_CLIENT } = require('../core/authz/web-client');
 
 const prisma = require('../core/database/prisma');
 
@@ -372,7 +373,7 @@ async function authenticate(req, res, next) {
         sid: decoded.sid || null,
         tv: decoded.tv ?? null,
         client: decoded.client || null,
-        capabilities: capabilitiesForRole(row.role || decoded.role),
+        capabilities: capabilitiesForClient(capabilitiesForRole(row.role || decoded.role), decoded.client),
       }
     : {
         type: 'admin',
@@ -383,6 +384,12 @@ async function authenticate(req, res, next) {
         tv: decoded.tv ?? null,
         client: decoded.client || null,
       };
+
+  // P-17: a web token may call only the routes on the web list. Deny by default, so legacy routes that
+  // check a role and not a capability are covered too.
+  if (isPharmacyClaim && decoded.client === WEB_CLIENT && !isWebRouteAllowed(req.method, req.originalUrl)) {
+    return deny(req, res, 'FORBIDDEN_CAPABILITY', 'This action is not available on the web portal. Use the mobile app.') || next();
+  }
 
   req.user = actor;
 
@@ -398,6 +405,7 @@ async function authenticate(req, res, next) {
         pharmacyId: actor.pharmacyId,
         role: actor.role,
         sessionId: actor.sid,
+        client: actor.client || null,
         deviceId: req.headers['x-device-id'] || null,
         ip: req.ip,
         userAgent: (req.headers['user-agent'] || '').slice(0, 300),

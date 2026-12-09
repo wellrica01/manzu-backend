@@ -13,6 +13,7 @@ const express = require('express');
 const pharmacyAuthService = require('../domains/auth/pharmacy/pharmacy-auth.service');
 const pharmacyAuthRepository = require('../domains/auth/pharmacy/pharmacy-auth.repository');
 const { buildActorPayload } = require('../domains/auth/pharmacy/actor-payload');
+const { clientFromRequest } = require('../core/authz/web-client');
 const stepupService = require('../domains/auth/pharmacy/stepup.service');
 const deviceKeyService = require('../domains/auth/pharmacy/device-key.service');
 const prisma = require('../core/database/prisma');
@@ -61,7 +62,7 @@ console.log('Auth routes loaded - using domain services with repository pattern'
 router.post('/register', registerLimiter, async (req, res) => {
   try {
     const { pharmacy, user } = registerSchema.parse(req.body);
-    const { token, refreshToken, user: newUser, pharmacy: newPharmacy } = await pharmacyAuthService.registerPharmacyAndUser({ pharmacy, user, deviceInfo: deviceInfoFromRequest(req), meta: { deviceId: deviceIdFromRequest(req), ip: ipFromRequest(req) } });
+    const { token, refreshToken, user: newUser, pharmacy: newPharmacy } = await pharmacyAuthService.registerPharmacyAndUser({ pharmacy, user, deviceInfo: deviceInfoFromRequest(req), meta: { deviceId: deviceIdFromRequest(req), ip: ipFromRequest(req), client: clientFromRequest(req) } });
     res.status(201).json({
       message: 'Registration successful',
       token,
@@ -133,8 +134,8 @@ router.post('/login', authLimiter, async (req, res) => {
         }
       }
     }
-    const { token, refreshToken, user, pharmacy } = await pharmacyAuthService.loginUser({ email, pin, deviceInfo: deviceInfoFromRequest(req), meta: { deviceId: deviceIdFromRequest(req), ip: ipFromRequest(req) } });
-    const payload = await buildActorPayload(user, pharmacy);
+    const { token, refreshToken, user, pharmacy } = await pharmacyAuthService.loginUser({ email, pin, deviceInfo: deviceInfoFromRequest(req), meta: { deviceId: deviceIdFromRequest(req), ip: ipFromRequest(req), client: clientFromRequest(req) } });
+    const payload = await buildActorPayload(user, pharmacy, clientFromRequest(req));
     res.status(200).json({
       message: 'Login successful',
       token,
@@ -435,9 +436,9 @@ router.post('/invite/accept', authLimiter, publicRoute('invitee has no account y
       code: parsed.code,
       pin: parsed.pin,
       deviceInfo: parsed.deviceInfo || deviceInfoFromRequest(req),
-      meta: { deviceId: parsed.deviceId || deviceIdFromRequest(req), ip: ipFromRequest(req) },
+      meta: { deviceId: parsed.deviceId || deviceIdFromRequest(req), ip: ipFromRequest(req), client: clientFromRequest(req) },
     });
-    const actorPayload = await buildActorPayload(result.user, result.pharmacy);
+    const actorPayload = await buildActorPayload(result.user, result.pharmacy, clientFromRequest(req));
     res.status(200).json({
       message: 'Invite accepted',
       token: result.token,

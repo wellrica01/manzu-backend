@@ -12,6 +12,7 @@
 
 const crypto = require('crypto');
 const { ROLE_CAPABILITIES } = require('../../../core/authz/capabilities');
+const { capabilitiesForClient } = require('../../../core/authz/web-client');
 const settingsService = require('../../pharmacy/settings/settings.service');
 
 const LIMIT_FIELDS = [
@@ -24,9 +25,9 @@ const LIMIT_FIELDS = [
   'bankHoldHours',
 ];
 
-async function buildActorPayload(user, pharmacy) {
+async function buildActorPayload(user, pharmacy, client) {
   const caps = ROLE_CAPABILITIES[user.role] || new Set();
-  const capabilities = Array.from(caps).sort();
+  const capabilities = capabilitiesForClient(Array.from(caps).sort(), client);
 
   const settings = await settingsService.getSettings(pharmacy.id);
   const limits = {};

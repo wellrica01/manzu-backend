@@ -52,6 +52,7 @@ function actorFromRequest(req) {
         pharmacyId: req.user.pharmacyId,
         role: req.user.role,
         sessionId: req.user.sid || null,
+        client: req.user.client || null,
       };
     }
     if (req.user.adminId != null) {
