@@ -184,6 +184,9 @@ const ACTION_META = {
   RATE_LIMITED:           { sev: 'warning', s: (a) => `Rate limited · ${fmtShort(a.class)}` },
   SUSPICIOUS_TOKEN_REUSE: { sev: 'critical', s: () => 'Refresh-token reuse detected' },
 
+  // Admin identity (Doc 3 A-01). Platform events: no pharmacyId, visibility 'admin', never in a pharmacy feed.
+  ADMIN_CREATED:      { sev: 'critical', s: (a) => 'Admin created' + (a.via ? ' Â· ' + a.via : '') },
+  ADMIN_ROLE_GRANTED: { sev: 'critical', s: (a) => 'Role granted Â· ' + fmtShort(a.role) },
   // Report-a-problem (P-11)
   SECURITY_REPORTED: { sev: 'warning', s: (a) => `Staff reported a suspicious event${a.note ? ` · ${a.note}` : ''}` },
 };

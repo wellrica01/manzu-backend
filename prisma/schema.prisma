@@ -917,6 +917,8 @@ model AdminRefreshToken {
   deviceId   String?   @db.VarChar(64)
   deviceInfo String?   @db.VarChar(200)
   lastIp     String?   @db.VarChar(45)
+  familyStartedAt DateTime? @db.Timestamp(3)
+  lastSeenAt      DateTime? @db.Timestamp(3)
   createdAt  DateTime  @default(now()) @db.Timestamp(3)
   AdminUser  AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
 

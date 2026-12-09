@@ -48,6 +48,11 @@ function createSessionService(config) {
     generateRefreshToken = defaultGenerateRefreshToken,
     refreshTtlDays = 30,
     audience = 'pharmacy',
+    // Optional hooks (Doc 3 A-02). Pharmacy leaves both unset and behaves exactly as before.
+    //   nextRefreshExpiry(prevRow|null) -> Date   expiry for a new (null) or rotated refresh row
+    //   assertRefreshAllowed(row, sessionError)   may throw to refuse a refresh (idle, disabled...)
+    nextRefreshExpiry,
+    assertRefreshAllowed,
   } = config;
 
   if (!repository) throw new TypeError('createSessionService: repository is required');
@@ -62,12 +67,15 @@ function createSessionService(config) {
   async function startSession(user, deviceInfo, opts = {}, meta = {}) {
     const refreshToken = generateRefreshToken();
     const familyId = crypto.randomUUID();
+    const expiresAt = nextRefreshExpiry ? nextRefreshExpiry(null) : refreshExpiry();
     await repository.createRefreshToken({
       userId: user.id,
       familyId,
       tokenHash: hashToken(refreshToken),
-      expiresAt: refreshExpiry(),
+      expiresAt,
       deviceInfo,
+      deviceId: (meta && meta.deviceId) || null,
+      ip: (meta && meta.ip) || null,
     });
 
     // FND-09: best-effort device registry upsert. Skipped when the caller did
@@ -94,7 +102,7 @@ function createSessionService(config) {
       });
     }
 
-    return { token: signAccess(user, familyId, opts), refreshToken };
+    return { token: signAccess(user, familyId, { ...opts, sessionEndsAt: expiresAt }), refreshToken };
   }
 
   async function refreshSession(rawRefreshToken, deviceInfo, opts = {}, meta = {}) {
@@ -111,12 +119,16 @@ function createSessionService(config) {
     // The user row is joined under different names depending on the
     // repository. Pharmacy users join under "PharmacyUser"; admin rows join
     // under "AdminUser". Accept either, with a fallback to "user" for tests.
+    if (assertRefreshAllowed) await assertRefreshAllowed(row, sessionError);
     const user = row.PharmacyUser || row.AdminUser || row.user;
     const newRefreshToken = generateRefreshToken();
+    const expiresAt = nextRefreshExpiry ? nextRefreshExpiry(row) : refreshExpiry();
     const rotated = await repository.rotateRefreshToken(row, {
       tokenHash: hashToken(newRefreshToken),
-      expiresAt: refreshExpiry(),
+      expiresAt,
       deviceInfo,
+      deviceId: (meta && meta.deviceId) || null,
+      ip: (meta && meta.ip) || null,
     });
     if (!rotated) {
       await repository.revokeFamily(row.familyId);
@@ -141,7 +153,7 @@ function createSessionService(config) {
     }
 
     return {
-      token: signAccess(user, row.familyId, opts),
+      token: signAccess(user, row.familyId, { ...opts, sessionEndsAt: expiresAt }),
       refreshToken: newRefreshToken,
       user: opts.userDto ? opts.userDto(user) : undefined,
       pharmacy: opts.pharmacyDto && user.Pharmacy ? opts.pharmacyDto(user.Pharmacy) : undefined,

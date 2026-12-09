@@ -125,6 +125,10 @@ const ACTIONS = {
   // New: contact reveal (Doc 2 §3.3, P-D3). Logged, rate-limited.
   ORDER_CONTACT_REVEALED: 'order.contact.revealed',
 
+  // New: admin identity and grants (Doc 3 A-01). Written by the CLI bootstrap, fail-closed.
+  ADMIN_CREATED: 'admin.created',
+  ADMIN_ROLE_GRANTED: 'admin.role.granted',
+
   // New: detection findings (P-12). Values carry the 'security.' prefix so
   // categoryOf() routes them to the Security filter without touching
   // CATEGORY_PREFIXES in pharmacy-activity.service.js.
@@ -264,6 +268,10 @@ const REDACT = {
 
   // Step-up.
   STEP_UP_GRANTED:  { after: ['scope', 'tier'] },
+
+  // Admin identity (Doc 3 A-01). Never a password or hash.
+  ADMIN_CREATED:      { after: ['email', 'role', 'via'] },
+  ADMIN_ROLE_GRANTED: { after: ['role', 'via'] },
   STEP_UP_DENIED:   { after: ['scope', 'tier', 'reason'] },
 
   // Capability and flags.
@@ -312,15 +320,19 @@ const FAIL_CLOSED = new Set([
   'AUTH_ROLE_CHANGED', 'AUTH_USER_SUSPENDED', 'AUTH_USER_REMOVED',
   'AUTH_INVITE_SENT', 'AUTH_INVITE_ACCEPTED', 'AUTH_USER_REACTIVATED', 'AUTH_PIN_RESET', 'SETTINGS_UPDATED',
   'STEP_UP_GRANTED', 'STEP_UP_DENIED',
-  'ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACTION',
+  'ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACTION', 'ADMIN_CREATED', 'ADMIN_ROLE_GRANTED',
   'PRESCRIPTION_VERIFIED', 'PRESCRIPTION_REJECTED',
   'CAPABILITY_DENIED', 'FLAG_CHANGED',
   'DEVICE_APPROVED', 'DEVICE_DENIED', 'DEVICE_REVOKED',
   'BANK_CHANGE_REQUESTED', 'BANK_CHANGE_CANCELLED', 'BANK_CHANGE_ACTIVATED', 'BANK_CHANGE_AUTO_PROMOTED_SETUP',
 ]);
 
+// FAIL_CLOSED holds action NAMES, but audit.record passes the action VALUE
+// ('stepup.granted'). Resolve the name from the value so dotted actions match too.
+const NAME_BY_VALUE = Object.fromEntries(Object.entries(ACTIONS).map(([name, value]) => [value, name]));
+
 function isFailClosed(action) {
-  return FAIL_CLOSED.has(action);
+  return FAIL_CLOSED.has(action) || FAIL_CLOSED.has(NAME_BY_VALUE[action]);
 }
 
 module.exports = { ACTIONS, REDACT, FAIL_CLOSED, isFailClosed };
