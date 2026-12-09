@@ -128,6 +128,7 @@ const ACTIONS = {
   // New: admin identity and grants (Doc 3 A-01). Written by the CLI bootstrap, fail-closed.
   ADMIN_CREATED: 'admin.created',
   ADMIN_ROLE_GRANTED: 'admin.role.granted',
+  ADMIN_PASSWORD_CHANGED: 'admin.password.changed',
 
   // New: detection findings (P-12). Values carry the 'security.' prefix so
   // categoryOf() routes them to the Security filter without touching
@@ -272,6 +273,7 @@ const REDACT = {
   // Admin identity (Doc 3 A-01). Never a password or hash.
   ADMIN_CREATED:      { after: ['email', 'role', 'via'] },
   ADMIN_ROLE_GRANTED: { after: ['role', 'via'] },
+  ADMIN_PASSWORD_CHANGED: { after: ['via', 'revokedSessions'] },
   STEP_UP_DENIED:   { after: ['scope', 'tier', 'reason'] },
 
   // Capability and flags.
@@ -320,7 +322,7 @@ const FAIL_CLOSED = new Set([
   'AUTH_ROLE_CHANGED', 'AUTH_USER_SUSPENDED', 'AUTH_USER_REMOVED',
   'AUTH_INVITE_SENT', 'AUTH_INVITE_ACCEPTED', 'AUTH_USER_REACTIVATED', 'AUTH_PIN_RESET', 'SETTINGS_UPDATED',
   'STEP_UP_GRANTED', 'STEP_UP_DENIED',
-  'ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACTION', 'ADMIN_CREATED', 'ADMIN_ROLE_GRANTED',
+  'ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACTION', 'ADMIN_CREATED', 'ADMIN_ROLE_GRANTED', 'ADMIN_PASSWORD_CHANGED',
   'PRESCRIPTION_VERIFIED', 'PRESCRIPTION_REJECTED',
   'CAPABILITY_DENIED', 'FLAG_CHANGED',
   'DEVICE_APPROVED', 'DEVICE_DENIED', 'DEVICE_REVOKED',

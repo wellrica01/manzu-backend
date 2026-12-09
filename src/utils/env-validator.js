@@ -206,6 +206,10 @@ function validateEnvironment() {
     if (!process.env.INVITE_PEPPER || process.env.INVITE_PEPPER.length < 32) {
       errors.push('INVITE_PEPPER is missing or shorter than 32 characters in production');
     }
+    // A-03a: admin passwords are peppered before bcrypt. Stored hashes are useless without it.
+    if (!process.env.ADMIN_PASSWORD_PEPPER || process.env.ADMIN_PASSWORD_PEPPER.length < 32) {
+      errors.push('ADMIN_PASSWORD_PEPPER is missing or shorter than 32 characters in production');
+    }
     // P-07: PINs are peppered before bcrypt. Stored hashes are useless without it.
     if (!process.env.PIN_PEPPER || process.env.PIN_PEPPER.length < 32) {
       errors.push('PIN_PEPPER is missing or shorter than 32 characters in production');

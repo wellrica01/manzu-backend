@@ -7,6 +7,7 @@ const CODES = {
   // sendError already speak them; FND-05 starts emitting them).
   UNAUTHENTICATED:      { status: 401, message: 'Authentication required.' },
   INVALID_CREDENTIALS:  { status: 401, message: 'Invalid email or password.' },
+  PASSWORD_REJECTED:    { status: 400, message: 'That password cannot be used. Choose a longer, less guessable one.' },
   TOKEN_EXPIRED:        { status: 401, message: 'Your session expired. Please sign in again.' },
   SESSION_REVOKED:      { status: 401, message: 'Your session ended. Please sign in again.' },
   ACCOUNT_LOCKED:       { status: 403, message: 'Too many attempts. Please try again later.' },

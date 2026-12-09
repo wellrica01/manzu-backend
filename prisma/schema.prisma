@@ -38,6 +38,10 @@ model AdminUser {
   emailVerifiedAt    DateTime?
   mfaSecretEnc       String?
   mfaEnrolledAt      DateTime?
+  passwordHashVersion  Int       @default(1) @db.SmallInt
+  passwordChangedAt    DateTime?
+  passwordNeedsRecheck Boolean   @default(false)
+  AdminPasswordHistory AdminPasswordHistory[]
 
   @@index([email])
 }
@@ -1215,4 +1219,18 @@ enum PayoutStatus {
   PROCESSING
   COMPLETED
   FAILED
+}
+
+
+/// A-03a: last five admin password hashes, refused on change (Doc 3 4.3). sec-09.
+model AdminPasswordHistory {
+  id        Int       @id @default(autoincrement())
+  adminId   Int
+  hash      String    @db.VarChar(100)
+  version   Int       @db.SmallInt
+  createdAt DateTime  @default(now()) @db.Timestamp(3)
+  AdminUser AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, createdAt], map: "AdminPasswordHistory_admin_created_idx")
+  @@map("AdminPasswordHistory")
 }

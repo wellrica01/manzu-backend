@@ -11,7 +11,8 @@
  *  6. Success resets counters, stamps lastLoginAt, starts a session and writes a fail-closed
  *     ADMIN_LOGIN audit event; if the audit write fails the session is revoked and login fails.
  *
- * MFA (A-03) will insert a challenge between step 6's checks and the session start.
+ * A-03a: legacy password hashes are upgraded to the peppered format on success.
+ * MFA (A-03d) will insert a challenge between step 6's checks and the session start.
  */
 
 const crypto = require('crypto');
@@ -24,7 +25,7 @@ function fail(status, code, message, extra) {
   return error;
 }
 
-function createAdminLoginCore({ repository, compare, dummyHash, throttle, lockout, sessionCore, audit, notify = () => {} }) {
+function createAdminLoginCore({ repository, compare, dummyHash, throttle, lockout, sessionCore, audit, notify = () => {}, upgrade = null }) {
   const hashEmail = (email) => crypto.createHash('sha256').update(email).digest('hex');
   const invalid = () => fail(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
 
@@ -64,7 +65,10 @@ function createAdminLoginCore({ repository, compare, dummyHash, throttle, lockou
     await gate('admin:' + emailHash, 10);
 
     const admin = await repository.findAdminByEmail(normalized);
-    const valid = await compare(String(password || ''), admin ? admin.password : dummyHash);
+    const plain = String(password || '');
+    const valid = admin
+      ? await compare(plain, admin.password, admin.passwordHashVersion)
+      : await compare(plain, dummyHash);
 
     if (admin && lockout.isLocked(admin.lockedUntil)) {
       const retryAfterMs = new Date(admin.lockedUntil).getTime() - Date.now();
@@ -78,8 +82,18 @@ function createAdminLoginCore({ repository, compare, dummyHash, throttle, lockou
 
     if (admin.disabledAt) throw invalid();
 
+    const loginState = { failedAttempts: 0, lockedUntil: null, lastLoginAt: new Date() };
+    // A-03a: a legacy (version 1) hash is verified once, then silently re-hashed.
+    // A failure here must never fail a login that has already been authenticated.
+    if (upgrade && upgrade.needs(admin.passwordHashVersion)) {
+      try {
+        Object.assign(loginState, await upgrade.rehash(plain));
+      } catch (err) {
+        console.error('Failed to upgrade admin password hash:', { message: err.message });
+      }
+    }
     try {
-      await repository.updateAdmin(admin.id, { failedAttempts: 0, lockedUntil: null, lastLoginAt: new Date() });
+      await repository.updateAdmin(admin.id, loginState);
     } catch (err) {
       console.error('Failed to update admin login state:', { message: err.message });
     }

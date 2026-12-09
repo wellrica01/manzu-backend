@@ -116,3 +116,4 @@ bcrypt.js
 # Ad-hoc before/after diff dumps from debugging sessions; not part of the product.
 after-fnd*.txt
 before-fnd*.txt
+a03a-password-hardening.patch

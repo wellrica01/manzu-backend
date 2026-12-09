@@ -15,7 +15,8 @@ require('dotenv').config();
 const os = require('node:os');
 const readline = require('node:readline/promises');
 const { stdin, stdout } = require('node:process');
-const bcrypt = require('bcrypt');
+const adminPassword = require('../src/core/auth/admin-password');
+const passwordPolicy = require('../src/core/auth/admin-password-policy');
 const prisma = require('../src/core/database/prisma');
 const bootstrap = require('../src/core/auth/admin-bootstrap');
 
@@ -73,7 +74,7 @@ async function runCreate({ additional, osUser }) {
     const operator = await bootstrap.verifyOperator(prisma, {
       email: operatorEmail,
       password: operatorPassword,
-      compare: bcrypt.compare,
+      compare: adminPassword.verifyPassword,
     });
     if (!operator) throw new Error('Operator authentication failed.');
   }
@@ -85,7 +86,13 @@ async function runCreate({ additional, osUser }) {
   if (password !== confirmation) throw new Error('Passwords do not match.');
 
   const valid = bootstrap.validateNewAdmin({ name, email, password });
-  const passwordHash = await bcrypt.hash(password, 12);
+  try {
+    await passwordPolicy.evaluatePassword(password, { email: valid.email, name: valid.name });
+  } catch (error) {
+    if (error && error.code === 'PASSWORD_REJECTED') throw new Error(error.message);
+    throw error;
+  }
+  const passwordHash = await adminPassword.hashPassword(password);
 
   const admin = await bootstrap.createSuperAdmin(prisma, {
     name: valid.name,

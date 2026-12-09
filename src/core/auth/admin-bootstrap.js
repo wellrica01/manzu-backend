@@ -7,7 +7,7 @@
  * attributed to the operating-system user who ran the script.
  *
  * Replaced in A-03 by the invitation flow (enrolment link + TOTP); until then this
- * is the bridge. Password hashing here is bcrypt cost 12; A-03 adds the pepper.
+ * is the bridge. Password hashing is the peppered v2 format (core/auth/admin-password).
  */
 
 const { record } = require('../audit/record');
@@ -54,7 +54,7 @@ async function findActiveSuperAdmins(db) {
         { AdminRoleGrants: { some: { role: GRANT_ROLE, revokedAt: null } } },
       ],
     },
-    select: { id: true, email: true, password: true },
+    select: { id: true, email: true, password: true, passwordHashVersion: true },
   });
 }
 
@@ -67,7 +67,7 @@ async function verifyOperator(prisma, { email, password, compare }) {
   const wanted = String(email || '').trim().toLowerCase();
   const match = supers.find((a) => String(a.email).toLowerCase() === wanted);
   if (!match) return null;
-  const ok = await compare(password, match.password);
+  const ok = await compare(password, match.password, match.passwordHashVersion);
   return ok ? { id: match.id, email: match.email } : null;
 }
 
@@ -87,7 +87,7 @@ async function createSuperAdmin(prisma, { name, email, passwordHash, osUser, add
     if (duplicate) throw new BootstrapError('EMAIL_TAKEN', 'An admin with that email already exists.');
 
     const admin = await tx.adminUser.create({
-      data: { name, email, password: passwordHash, role: GRANT_ROLE },
+      data: { name, email, password: passwordHash, passwordHashVersion: 2, passwordChangedAt: new Date(), role: GRANT_ROLE },
       select: { id: true, email: true, name: true },
     });
 
