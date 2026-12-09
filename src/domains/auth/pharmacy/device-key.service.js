@@ -240,7 +240,39 @@ async function issueLoginChallenge({ userId, deviceId }) {
 }
 
 
+/**
+ * Does this user's phone hold a usable signing key (registered, not revoked)?
+ * Used by login to decide whether a PIN-only sign-in from this phone is acceptable.
+ */
+async function deviceHasActiveKey({ userId, deviceId }) {
+  if (!userId || !deviceId) return false;
+  const device = await prisma.userDevice.findUnique({
+    where: { actorType_actorId_deviceId: { actorType: 'pharmacy_user', actorId: userId, deviceId } },
+    select: { publicKey: true, revokedAt: true },
+  });
+  return Boolean(device && device.publicKey && !device.revokedAt);
+}
+
+/**
+ * SEC_LOGIN_SIGNATURE: off (default) | log | enforce.
+ * What to do with a login that carries NO signature, given whether the phone has an active key.
+ *   'allow' - nothing to do (mode off, or the phone has no key, or a signature was sent)
+ *   'log'   - record a security event and let the login continue
+ *   'block' - refuse with 403 SIGNATURE_REQUIRED
+ * Recovery when a phone can no longer sign (biometrics changed, key unusable): a manager or the
+ * user revokes that device (Team devices / Your devices). A revoked key no longer counts here,
+ * so PIN-only sign-in works again. Do not enforce before that path is understood by support.
+ */
+function loginSignatureDecision({ mode, hasSignature, hasActiveKey }) {
+  const m = String(mode || 'off').toLowerCase();
+  if (m !== 'log' && m !== 'enforce') return 'allow';
+  if (hasSignature || !hasActiveKey) return 'allow';
+  return m === 'enforce' ? 'block' : 'log';
+}
+
 module.exports = {
+  deviceHasActiveKey,
+  loginSignatureDecision,
   issueChallenge,
   issueLoginChallenge,
   verifyChallenge,

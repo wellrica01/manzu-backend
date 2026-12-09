@@ -125,8 +125,10 @@ router.put('/banking/update', authenticatePharmacy, authorizeRoles('MANAGER'), r
   }
 });
 
-// POST /pharmacy/banking/verify - pre-save account lookup (T2, throttled 5/day)
-router.post('/banking/verify', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('banking.update', { tier: 'T2', rate: 'bank_verify' }), requireStepUp('banking.verify'), async (req, res) => {
+// POST /pharmacy/banking/verify - pre-save account lookup (manager only, throttled 5/day).
+// No step-up here: it only resolves an account name and changes nothing. The PIN (and, for
+// setup/update, the device signature) is asked once, when the account is actually saved.
+router.post('/banking/verify', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('banking.update', { tier: 'T2', rate: 'bank_verify' }), async (req, res) => {
   try {
     const { accountNumber, bankCode } = req.body || {};
     if (!accountNumber || !bankCode) {

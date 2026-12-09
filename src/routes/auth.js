@@ -102,6 +102,36 @@ router.post('/login', authLimiter, async (req, res) => {
       } catch (err) {
         return sendAuthError(res, err, req.requestId, err.status || 403);
       }
+    } else if (String(process.env.SEC_LOGIN_SIGNATURE || 'off').toLowerCase() !== 'off') {
+      // P-16: a phone that holds an active device key should sign in with it. log = record and
+      // continue; enforce = refuse PIN-only from that phone. Off by default.
+      const deviceId = deviceIdFromRequest(req);
+      if (deviceId) {
+        const keyed = await pharmacyAuthRepository.findPharmacyUserByEmail(email);
+        const hasActiveKey = keyed ? await deviceKeyService.deviceHasActiveKey({ userId: keyed.id, deviceId }) : false;
+        const decision = deviceKeyService.loginSignatureDecision({
+          mode: process.env.SEC_LOGIN_SIGNATURE,
+          hasSignature: false,
+          hasActiveKey,
+        });
+        if (decision !== 'allow') {
+          require('../core/audit/security-event').record(prisma, {
+            action: 'security.login.signature_missing',
+            entityType: 'PharmacyUser',
+            entityId: keyed.id,
+            severity: 'warning',
+            after: { mode: String(process.env.SEC_LOGIN_SIGNATURE).toLowerCase(), blocked: decision === 'block' },
+          }).catch(() => {});
+        }
+        if (decision === 'block') {
+          return sendAuthError(
+            res,
+            Object.assign(new Error('This phone is set up for device sign-in. Sign in with this device.'), { status: 403, code: 'SIGNATURE_REQUIRED' }),
+            req.requestId,
+            403,
+          );
+        }
+      }
     }
     const { token, refreshToken, user, pharmacy } = await pharmacyAuthService.loginUser({ email, pin, deviceInfo: deviceInfoFromRequest(req), meta: { deviceId: deviceIdFromRequest(req), ip: ipFromRequest(req) } });
     const payload = await buildActorPayload(user, pharmacy);
