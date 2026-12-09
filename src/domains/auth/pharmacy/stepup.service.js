@@ -37,7 +37,7 @@
 
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const bcrypt = require('bcrypt');
+const { verifyPin } = require('../../../utils/pin-crypto');
 
 const repository = require('./pharmacy-auth.repository');
 const { getSecretFor } = require('../../../utils/env-validator');
@@ -181,7 +181,10 @@ async function issueStepUp({ userId, sessionId, pin, scope, signature, nonce, de
   }
 
   // 5. Verify the PIN. Same bcrypt cost as login and change-pin. Applies to T2 and T3.
-  const pinValid = await bcrypt.compare(pin, user.password);
+  // Must dispatch on the stored hash version exactly like login does (P-07: v2 PINs are
+  // peppered). A raw bcrypt.compare can never match a v2 hash, so every correct PIN was
+  // rejected as "PIN is incorrect".
+  const pinValid = await verifyPin(pin, user.password, user.pinHashVersion || 1);
   if (!pinValid) {
     // 5a. Count the failure the same way login does. This feeds the existing
     // lockout schedule; the next login attempt will see the higher count.

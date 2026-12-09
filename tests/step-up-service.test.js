@@ -5,6 +5,7 @@
 // success token shape.
 
 process.env.JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
+process.env.PIN_PEPPER = process.env.PIN_PEPPER || 'test-pin-pepper-0123456789abcdef0123456789abcdef';
 
 const bcrypt = require('bcrypt');
 
@@ -189,5 +190,21 @@ describe('stepup.service.issueStepUp (FND-08a/08c)', () => {
     const r = await service.issueStepUp({ userId: 42, sessionId: 'sess-abc', pin: PIN, scope: 'inventory.edit' });
     expect(r.ok).toBe(true);
     expect(mockRepo.updatePharmacyUser).not.toHaveBeenCalled();
+  });
+
+  // Regression: production PINs are v2 (peppered, P-07). Step-up used a raw bcrypt.compare,
+  // which can never match a v2 hash, so every correct PIN came back as "PIN is incorrect".
+  // The fixture above is a v1 hash, which is why the old tests did not catch it.
+  test('correct PIN against a v2 (peppered) hash is accepted, like login', async () => {
+    const { hashPin } = require('../src/utils/pin-crypto');
+    const v2 = await hashPin(PIN);
+    mockRepo.findPharmacyUserById.mockResolvedValue(user({ password: v2, pinHashVersion: 2 }));
+    const ok = await service.issueStepUp({ userId: 42, sessionId: 'sess-abc', pin: PIN, scope: 'inventory.edit' });
+    expect(ok.ok).toBe(true);
+
+    mockRepo.findPharmacyUserById.mockResolvedValue(user({ password: v2, pinHashVersion: 2 }));
+    const bad = await service.issueStepUp({ userId: 42, sessionId: 'sess-abc', pin: '000000', scope: 'inventory.edit' });
+    expect(bad.ok).toBe(false);
+    expect(bad.code).toBe('STEP_UP_INVALID');
   });
 });

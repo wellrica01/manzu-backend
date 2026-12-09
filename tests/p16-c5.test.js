@@ -7,7 +7,8 @@ const STEPUP_SECRET = 'stepup-test-secret-0123456789abcdef0123456789';
 const JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef-OK';
 
 
-jest.mock('bcrypt', () => ({ compare: jest.fn() }));
+// step-up verifies the PIN through pin-crypto (v1/v2 aware), exactly like login.
+jest.mock('../src/utils/pin-crypto', () => ({ verifyPin: jest.fn() }));
 jest.mock('../src/domains/auth/pharmacy/pharmacy-auth.repository', () => ({
   findPharmacyUserById: jest.fn(),
   updatePharmacyUser: jest.fn(async () => ({})),
@@ -43,7 +44,7 @@ jest.mock('../src/core/database/prisma', () => {
 });
 
 const jwt = require('jsonwebtoken');
-const bcrypt = require('bcrypt');
+const { verifyPin } = require('../src/utils/pin-crypto');
 const repository = require('../src/domains/auth/pharmacy/pharmacy-auth.repository');
 const throttle = require('../src/core/throttle');
 const prisma = require('../src/core/database/prisma');
@@ -73,7 +74,7 @@ describe('issueStepUp: T3 = PIN + device signature', () => {
     throttle.reset.mockResolvedValue(undefined);
     repository.findPharmacyUserById.mockResolvedValue({ id: 7, password: 'hash', failedAttempts: 0, lockedUntil: null });
     repository.updatePharmacyUser.mockResolvedValue({});
-    bcrypt.compare.mockResolvedValue(true);
+    verifyPin.mockResolvedValue(true);
     verifyDeviceSignature.mockResolvedValue({ ok: true });
   });
 
@@ -95,7 +96,7 @@ describe('issueStepUp: T3 = PIN + device signature', () => {
   });
 
   test('T3 with a WRONG PIN is refused even when the signature is valid, and counts as a PIN failure', async () => {
-    bcrypt.compare.mockResolvedValue(false);
+    verifyPin.mockResolvedValue(false);
     const r = await issueStepUp({ ...base, ...sig });
     expect(r).toMatchObject({ ok: false, code: 'STEP_UP_INVALID' });
     expect(verifyDeviceSignature).not.toHaveBeenCalled();
@@ -118,7 +119,7 @@ describe('issueStepUp: T3 = PIN + device signature', () => {
       expect(r).toMatchObject({ ok: false, code: 'APPROVAL_REQUIRED' });
     }
     expect(throttle.hit).not.toHaveBeenCalled();
-    expect(bcrypt.compare).not.toHaveBeenCalled();
+    expect(verifyPin).not.toHaveBeenCalled();
   });
 
   test('T3 still needs a PIN: signature alone is not enough', async () => {
@@ -131,7 +132,7 @@ describe('issueStepUp: T3 = PIN + device signature', () => {
     throttle.hit.mockResolvedValue({ allowed: false, retryAfterMs: 5000, level: 1 });
     const r = await issueStepUp({ ...base, ...sig });
     expect(r).toMatchObject({ ok: false, code: 'RATE_LIMITED' });
-    expect(bcrypt.compare).not.toHaveBeenCalled();
+    expect(verifyPin).not.toHaveBeenCalled();
   });
 });
 
