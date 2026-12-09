@@ -117,3 +117,5 @@ bcrypt.js
 after-fnd*.txt
 before-fnd*.txt
 a03a-password-hardening.patch
+
+a03b-mfa-primitives.patch

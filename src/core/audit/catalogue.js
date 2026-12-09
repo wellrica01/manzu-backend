@@ -129,6 +129,9 @@ const ACTIONS = {
   ADMIN_CREATED: 'admin.created',
   ADMIN_ROLE_GRANTED: 'admin.role.granted',
   ADMIN_PASSWORD_CHANGED: 'admin.password.changed',
+  ADMIN_MFA_ENROLLED: 'admin.mfa.enrolled',
+  ADMIN_RECOVERY_CODE_USED: 'admin.recovery_code.used',
+  ADMIN_RECOVERY_CODES_REGENERATED: 'admin.recovery_codes.regenerated',
 
   // New: detection findings (P-12). Values carry the 'security.' prefix so
   // categoryOf() routes them to the Security filter without touching
@@ -274,6 +277,9 @@ const REDACT = {
   ADMIN_CREATED:      { after: ['email', 'role', 'via'] },
   ADMIN_ROLE_GRANTED: { after: ['role', 'via'] },
   ADMIN_PASSWORD_CHANGED: { after: ['via', 'revokedSessions'] },
+  ADMIN_MFA_ENROLLED: { after: ['method', 'recoveryCodeCount'] },
+  ADMIN_RECOVERY_CODE_USED: { after: ['remaining'] },
+  ADMIN_RECOVERY_CODES_REGENERATED: { after: ['count'] },
   STEP_UP_DENIED:   { after: ['scope', 'tier', 'reason'] },
 
   // Capability and flags.
@@ -323,6 +329,7 @@ const FAIL_CLOSED = new Set([
   'AUTH_INVITE_SENT', 'AUTH_INVITE_ACCEPTED', 'AUTH_USER_REACTIVATED', 'AUTH_PIN_RESET', 'SETTINGS_UPDATED',
   'STEP_UP_GRANTED', 'STEP_UP_DENIED',
   'ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACTION', 'ADMIN_CREATED', 'ADMIN_ROLE_GRANTED', 'ADMIN_PASSWORD_CHANGED',
+  'ADMIN_MFA_ENROLLED', 'ADMIN_RECOVERY_CODE_USED', 'ADMIN_RECOVERY_CODES_REGENERATED',
   'PRESCRIPTION_VERIFIED', 'PRESCRIPTION_REJECTED',
   'CAPABILITY_DENIED', 'FLAG_CHANGED',
   'DEVICE_APPROVED', 'DEVICE_DENIED', 'DEVICE_REVOKED',

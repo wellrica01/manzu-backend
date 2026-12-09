@@ -23,6 +23,7 @@ const SECRET_KEYS = new Set([
   'password', 'currentPassword', 'newPassword',
   'token', 'accessToken', 'refreshToken', 'idToken', 'jwt',
   'mfaSecret', 'mfaSecretEnc',
+  'recoveryCode', 'recoveryCodes', 'codeHash', 'otp', 'totp',
   'authorization', 'cookie', 'setCookie',
   'apiKey', 'apiSecret', 'secret',
   'accountNumber',

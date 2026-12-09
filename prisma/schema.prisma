@@ -42,6 +42,9 @@ model AdminUser {
   passwordChangedAt    DateTime?
   passwordNeedsRecheck Boolean   @default(false)
   AdminPasswordHistory AdminPasswordHistory[]
+  mfaLastStep          Int?
+  recoveryReviewPending Boolean  @default(false)
+  AdminRecoveryCodes   AdminRecoveryCode[]
 
   @@index([email])
 }
@@ -1233,4 +1236,18 @@ model AdminPasswordHistory {
 
   @@index([adminId, createdAt], map: "AdminPasswordHistory_admin_created_idx")
   @@map("AdminPasswordHistory")
+}
+
+/// A-03b: single-use admin recovery codes, stored as keyed hashes (Doc 3 4.4, 4.7). sec-10.
+model AdminRecoveryCode {
+  id        Int       @id @default(autoincrement())
+  adminId   Int
+  codeHash  String    @db.VarChar(64)
+  usedAt    DateTime? @db.Timestamp(3)
+  createdAt DateTime  @default(now()) @db.Timestamp(3)
+  AdminUser AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@unique([adminId, codeHash], map: "AdminRecoveryCode_admin_hash_key")
+  @@index([adminId], map: "AdminRecoveryCode_admin_idx")
+  @@map("AdminRecoveryCode")
 }

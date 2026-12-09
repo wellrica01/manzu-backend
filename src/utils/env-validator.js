@@ -206,6 +206,16 @@ function validateEnvironment() {
     if (!process.env.INVITE_PEPPER || process.env.INVITE_PEPPER.length < 32) {
       errors.push('INVITE_PEPPER is missing or shorter than 32 characters in production');
     }
+    // A-03b: TOTP secrets are encrypted at rest (AES-256-GCM). Without the key they are unreadable.
+    try {
+      require('../core/crypto/field-crypto').parseKey(process.env.FIELD_ENC_KEY);
+    } catch (_) {
+      errors.push('FIELD_ENC_KEY is missing or not 32 bytes (base64 or 64 hex characters) in production');
+    }
+    // A-03b: recovery codes and admin invitation tokens are HMACd with this pepper.
+    if (!process.env.ADMIN_TOKEN_PEPPER || process.env.ADMIN_TOKEN_PEPPER.length < 32) {
+      errors.push('ADMIN_TOKEN_PEPPER is missing or shorter than 32 characters in production');
+    }
     // A-03a: admin passwords are peppered before bcrypt. Stored hashes are useless without it.
     if (!process.env.ADMIN_PASSWORD_PEPPER || process.env.ADMIN_PASSWORD_PEPPER.length < 32) {
       errors.push('ADMIN_PASSWORD_PEPPER is missing or shorter than 32 characters in production');

@@ -188,6 +188,9 @@ const ACTION_META = {
   ADMIN_CREATED:      { sev: 'critical', s: (a) => 'Admin created' + (a.via ? ' Â· ' + a.via : '') },
   ADMIN_ROLE_GRANTED: { sev: 'critical', s: (a) => 'Role granted Â· ' + fmtShort(a.role) },
   ADMIN_PASSWORD_CHANGED: { sev: 'warning', s: (a) => 'Admin password changed' + (a.via ? ' - ' + a.via : '') },
+  ADMIN_MFA_ENROLLED: { sev: 'warning', s: () => 'Admin MFA enrolled' },
+  ADMIN_RECOVERY_CODE_USED: { sev: 'warning', s: (a) => 'Admin recovery code used' + (a.remaining !== undefined ? ' - ' + a.remaining + ' left' : '') },
+  ADMIN_RECOVERY_CODES_REGENERATED: { sev: 'warning', s: () => 'Admin recovery codes regenerated' },
   // Report-a-problem (P-11)
   SECURITY_REPORTED: { sev: 'warning', s: (a) => `Staff reported a suspicious event${a.note ? ` · ${a.note}` : ''}` },
 };
