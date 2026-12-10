@@ -4,6 +4,7 @@ const { sessionLimiter } = require('../middleware/rate-limiting');
 const { authenticatePharmacy } = require('../middleware/auth');
 const sessionService = require('../domains/auth/pharmacy/pharmacy-session.service');
 const { buildActorPayload } = require('../domains/auth/pharmacy/actor-payload');
+const { clientFromRequest } = require('../core/authz/web-client');
 
 const router = express.Router();
 
@@ -31,8 +32,8 @@ router.post('/refresh', sessionLimiter, async (req, res) => {
     return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'refreshToken is required' });
   }
   try {
-    const result = await sessionService.refreshSession(parsed.data.refreshToken, sessionService.deviceInfoFromRequest(req), {}, { deviceId: sessionService.deviceIdFromRequest(req), ip: sessionService.ipFromRequest(req) });
-    const payload = await buildActorPayload(result.user, result.pharmacy);
+    const result = await sessionService.refreshSession(parsed.data.refreshToken, sessionService.deviceInfoFromRequest(req), { client: clientFromRequest(req) }, { deviceId: sessionService.deviceIdFromRequest(req), ip: sessionService.ipFromRequest(req) });
+    const payload = await buildActorPayload(result.user, result.pharmacy, clientFromRequest(req));
     res.status(200).json({ message: 'Session refreshed', ...result, ...payload });
   } catch (error) {
     sendError(res, error, 'Refresh error:');
@@ -57,7 +58,7 @@ router.post('/logout', sessionLimiter, async (req, res) => {
 router.get('/me', authenticatePharmacy, async (req, res) => {
   try {
     const me = await sessionService.getMe(req.user.userId);
-    const payload = await buildActorPayload(me.user, me.pharmacy);
+    const payload = await buildActorPayload(me.user, me.pharmacy, req.user.client);
     res.status(200).json({ ...me, ...payload });
   } catch (error) {
     sendError(res, error, 'Me error:');

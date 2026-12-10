@@ -85,7 +85,7 @@ async function registerPharmacyAndUser({ pharmacy, user, deviceInfo, meta }) {
     accuracy: result.pharmacy.locationAccuracy,
   });
 
-  const { token, refreshToken } = await sessionService.startSession(result.user, deviceInfo, {}, meta || {});
+  const { token, refreshToken } = await sessionService.startSession(result.user, deviceInfo, { client: meta && meta.client }, meta || {});
 
   return { token, refreshToken, user: result.user, pharmacy: result.pharmacy };
 }
@@ -370,7 +370,7 @@ async function loginUser({ email, pin, deviceInfo, meta }) {
     }
   } catch (_) { /* best-effort */ }
 
-  const { token, refreshToken } = await sessionService.startSession(user, deviceInfo, {}, meta || {});
+  const { token, refreshToken } = await sessionService.startSession(user, deviceInfo, { client: meta && meta.client }, meta || {});
 
   return { token, refreshToken, user, pharmacy: user.Pharmacy };
 }
@@ -843,7 +843,7 @@ async function acceptInvite({ email, code, pin, deviceInfo, meta }) {
   // pharmacy: undefined and crashed (500) AFTER the account was activated. The by-email
   // lookup includes Pharmacy, exactly as loginUser relies on.
   const updatedUser = await pharmacyAuthRepository.findPharmacyUserByEmail(invite.PharmacyUser.email);
-  const { token, refreshToken } = await sessionService.startSession(updatedUser, deviceInfo, {}, meta || {});
+  const { token, refreshToken } = await sessionService.startSession(updatedUser, deviceInfo, { client: meta && meta.client }, meta || {});
 
   console.log('Invite accepted:', { userId: invite.userId });
   return { token, refreshToken, user: updatedUser, pharmacy: updatedUser.Pharmacy };
