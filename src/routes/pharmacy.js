@@ -1364,6 +1364,7 @@ router.get('/sales', authenticatePharmacy,
         : {}),
       cashSales: allSales.filter(s => s.paymentMethod === 'CASH').length,
       cardSales: allSales.filter(s => s.paymentMethod === 'CARD').length,
+      transferSales: allSales.filter(s => s.paymentMethod === 'TRANSFER').length,
     };
 
     // BigInt columns cannot go through res.json(); send plain numbers.
