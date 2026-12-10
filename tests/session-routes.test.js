@@ -79,8 +79,8 @@ describe('POST /api/auth/refresh', () => {
     expect(mockService.refreshSession).toHaveBeenCalledWith(
       REFRESH,
       'test-device',
-      {},
-      expect.objectContaining({ deviceId: null, ip: null })
+      { client: 'mobile' },
+      { deviceId: null, ip: null },
     );
   });
 
