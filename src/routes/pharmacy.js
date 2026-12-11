@@ -28,6 +28,7 @@ const { can } = require('../core/authz/can');
 const { actorFromRequest } = require('../core/authz/require-capability');
 const activityRouter = require('./pharmacy-activity');
 
+const { PAYMENT_METHODS, normalizePaymentMethod } = require('../domains/pharmacy/sales/payment-methods');
 const router = express.Router();
 const supabase = require('../utils/supabaseClient')
 
@@ -1254,6 +1255,10 @@ router.post(
       if (!paymentMethod) {
         return sendError(res, 400, 'VALIDATION_ERROR', 'Payment method is required.', { requestId: req.requestId });
       }
+      const method = normalizePaymentMethod(paymentMethod);
+      if (!method) {
+        return sendError(res, 400, 'VALIDATION_ERROR', `Payment method must be one of: ${PAYMENT_METHODS.join(', ')}.`, { requestId: req.requestId });
+      }
       const idempotencyKey = req.get('Idempotency-Key') || null;
 
       const actor = {
@@ -1266,7 +1271,7 @@ router.post(
       const { sale, replayed } = await pharmacySalesService.recordSale({
         actor,
         pharmacyId: req.user.pharmacyId,
-        payload: { items, total, paymentMethod },
+        payload: { items, total, paymentMethod: method },
         idempotencyKey,
       });
 

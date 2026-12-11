@@ -118,4 +118,33 @@ describe('POST /api/pharmacy/sales (P-09 step 3)', () => {
     expect(r.body.code).toBe('VALIDATION_ERROR');
     expect(mockRecordSale).not.toHaveBeenCalled();
   });
+
+  describe('payment method allow-list', () => {
+    const body = (paymentMethod) => ({ items: [{ medicationId: 100, quantity: 1 }], total: 1, paymentMethod });
+    const ok = () => mockRecordSale.mockResolvedValue({
+      replayed: false,
+      sale: { id: 1, receiptNo: 1, status: 'COMPLETED', totalKobo: 100, paymentMethod: 'TRANSFER', createdAt: new Date(), saleItems: [] },
+    });
+
+    test.each(['CASH', 'CARD', 'TRANSFER'])('accepts %s', async (m) => {
+      ok();
+      const r = await request(app).post('/api/pharmacy/sales').send(body(m));
+      expect(r.status).toBe(201);
+      expect(mockRecordSale.mock.calls[0][0].payload.paymentMethod).toBe(m);
+    });
+
+    test('normalises case and whitespace before it reaches the service', async () => {
+      ok();
+      const r = await request(app).post('/api/pharmacy/sales').send(body(' transfer '));
+      expect(r.status).toBe(201);
+      expect(mockRecordSale.mock.calls[0][0].payload.paymentMethod).toBe('TRANSFER');
+    });
+
+    test.each(['BITCOIN', 'Cash app', '', 7, {}])('rejects %p with VALIDATION_ERROR', async (m) => {
+      const r = await request(app).post('/api/pharmacy/sales').send(body(m));
+      expect(r.status).toBe(400);
+      expect(r.body.code || r.body.error?.code).toBe('VALIDATION_ERROR');
+      expect(mockRecordSale).not.toHaveBeenCalled();
+    });
+  });
 });
