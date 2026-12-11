@@ -233,6 +233,8 @@ app.use((req, res, next) => {
     }
   });
 
+  app.use('/__diag', require('./routes/__diag'));
+
   // 9. API routes
   app.use('/api', apiLimiter);
   app.use('/api', medicationRoutes);
