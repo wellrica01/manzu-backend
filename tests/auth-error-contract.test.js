@@ -97,11 +97,10 @@ describe('login error contract (FND-07b3)', () => {
     expect(res.headers['retry-after']).toBe('60');
   });
 
-  test('admin login 429 also carries Retry-After', async () => {
-    mockAdminLogin.mockRejectedValue(err(429, 'RATE_LIMITED', 30000));
+  test('the legacy admin login route no longer exists (A-03d)', async () => {
     const res = await request(app).post('/api/auth/admin/login').send({ email: 'a@x.com', password: 'x' });
-    expect(res.status).toBe(429);
-    expect(res.headers['retry-after']).toBe('30');
+    expect(res.status).toBe(404);
+    expect(mockAdminLogin).not.toHaveBeenCalled();
   });
 });
 

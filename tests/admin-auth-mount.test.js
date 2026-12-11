@@ -35,8 +35,19 @@ describe('admin session routes are mounted (A-02b)', () => {
     expect(r.status).not.toBe(404);
   });
 
-  test('the legacy /api/auth/admin/login still exists until A-08', async () => {
+  test('the legacy /api/auth/admin/login is gone: it bypassed the second factor (A-03d)', async () => {
     const r = await request(app).post('/api/auth/admin/login').send({});
+    expect(r.status).toBe(404);
+  });
+
+  test.each([
+    ['post', '/api/admin/auth/mfa'],
+    ['post', '/api/admin/auth/step-up'],
+    ['post', '/api/admin/auth/password'],
+    ['post', '/api/admin/auth/recovery-codes'],
+    ['get', '/api/admin/auth/security'],
+  ])('%s %s is mounted (not 404)', async (method, url) => {
+    const r = await request(app)[method](url).set('Content-Type', 'application/json').send({});
     expect(r.status).not.toBe(404);
   });
 });

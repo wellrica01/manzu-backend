@@ -130,6 +130,10 @@ const ACTIONS = {
   ADMIN_ROLE_GRANTED: 'admin.role.granted',
   ADMIN_PASSWORD_CHANGED: 'admin.password.changed',
   ADMIN_MFA_ENROLLED: 'admin.mfa.enrolled',
+  ADMIN_ACTIVATED: 'admin.activated',
+  ADMIN_MFA_RESET: 'auth.mfa.reset',
+  ADMIN_INVITATION_REISSUED: 'admin.invitation.reissued',
+  ADMIN_ENROLMENT_LINK_ISSUED: 'admin.enrolment_link.issued',
   ADMIN_RECOVERY_CODE_USED: 'admin.recovery_code.used',
   ADMIN_RECOVERY_CODES_REGENERATED: 'admin.recovery_codes.regenerated',
 
@@ -192,7 +196,7 @@ const REDACT = {
   PHARMACY_ORDER_CANCELLED: { before: ['status'], after: ['status', 'reason'] },
 
   // Admin: role and status only.
-  ADMIN_LOGIN:   { after:  ['ip', 'userAgent'] },
+  ADMIN_LOGIN:   { after:  ['ip', 'userAgent', 'method'] },
   ADMIN_LOGOUT:  { after:  [] },
   ADMIN_ACTION:  { before: [], after: ['targetType', 'targetId'] },
 
@@ -274,10 +278,14 @@ const REDACT = {
   STEP_UP_GRANTED:  { after: ['scope', 'tier'] },
 
   // Admin identity (Doc 3 A-01). Never a password or hash.
-  ADMIN_CREATED:      { after: ['email', 'role', 'via'] },
+  ADMIN_CREATED:      { after: ['email', 'role', 'state', 'via'] },
   ADMIN_ROLE_GRANTED: { after: ['role', 'via'] },
   ADMIN_PASSWORD_CHANGED: { after: ['via', 'revokedSessions'] },
   ADMIN_MFA_ENROLLED: { after: ['method', 'recoveryCodeCount'] },
+  ADMIN_ACTIVATED: { after: ['via', 'roles'] },
+  ADMIN_MFA_RESET: { after: ['via', 'hadMfa', 'expiresAt'] },
+  ADMIN_INVITATION_REISSUED: { after: ['via', 'expiresAt'] },
+  ADMIN_ENROLMENT_LINK_ISSUED: { after: ['via', 'expiresAt'] },
   ADMIN_RECOVERY_CODE_USED: { after: ['remaining'] },
   ADMIN_RECOVERY_CODES_REGENERATED: { after: ['count'] },
   STEP_UP_DENIED:   { after: ['scope', 'tier', 'reason'] },
@@ -329,6 +337,7 @@ const FAIL_CLOSED = new Set([
   'AUTH_INVITE_SENT', 'AUTH_INVITE_ACCEPTED', 'AUTH_USER_REACTIVATED', 'AUTH_PIN_RESET', 'SETTINGS_UPDATED',
   'STEP_UP_GRANTED', 'STEP_UP_DENIED',
   'ADMIN_LOGIN', 'ADMIN_LOGOUT', 'ADMIN_ACTION', 'ADMIN_CREATED', 'ADMIN_ROLE_GRANTED', 'ADMIN_PASSWORD_CHANGED',
+  'ADMIN_ACTIVATED', 'ADMIN_MFA_RESET', 'ADMIN_INVITATION_REISSUED', 'ADMIN_ENROLMENT_LINK_ISSUED',
   'ADMIN_MFA_ENROLLED', 'ADMIN_RECOVERY_CODE_USED', 'ADMIN_RECOVERY_CODES_REGENERATED',
   'PRESCRIPTION_VERIFIED', 'PRESCRIPTION_REJECTED',
   'CAPABILITY_DENIED', 'FLAG_CHANGED',

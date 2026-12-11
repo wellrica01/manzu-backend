@@ -45,6 +45,8 @@ model AdminUser {
   mfaLastStep          Int?
   recoveryReviewPending Boolean  @default(false)
   AdminRecoveryCodes   AdminRecoveryCode[]
+  activatedAt          DateTime?
+  AdminInvitations     AdminInvitation[]
 
   @@index([email])
 }
@@ -1250,4 +1252,24 @@ model AdminRecoveryCode {
   @@unique([adminId, codeHash], map: "AdminRecoveryCode_admin_hash_key")
   @@index([adminId], map: "AdminRecoveryCode_admin_idx")
   @@map("AdminRecoveryCode")
+}
+
+/// A-03c: single-use admin invitation / enrolment links, stored as keyed hashes (Doc 3 4.1, 4.2). sec-11.
+model AdminInvitation {
+  id             Int       @id @default(autoincrement())
+  adminId        Int
+  tokenHash      String    @unique @db.VarChar(64)
+  purpose        String    @db.VarChar(8)
+  roles          String[]
+  expiresAt      DateTime  @db.Timestamp(3)
+  passwordSetAt  DateTime? @db.Timestamp(3)
+  usedAt         DateTime? @db.Timestamp(3)
+  revokedAt      DateTime? @db.Timestamp(3)
+  createdBy      Int?
+  createdByLabel String    @db.VarChar(120)
+  createdAt      DateTime  @default(now()) @db.Timestamp(3)
+  AdminUser      AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId], map: "AdminInvitation_admin_idx")
+  @@map("AdminInvitation")
 }

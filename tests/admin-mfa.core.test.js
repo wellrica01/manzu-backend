@@ -125,6 +125,22 @@ describe('confirmEnrolment', () => {
     expect(JSON.stringify(events[0].event)).not.toContain(result.recoveryCodes[0]);
   });
 
+  test('onActivated runs inside the enrolment transaction; if it throws, nothing is activated and no codes remain', async () => {
+    const { core, state, db } = build();
+    const { secret } = await core.beginEnrolment({ adminId: 7 });
+    let seenTx = null;
+    const hook = jest.fn(async (tx) => { seenTx = tx; });
+    await core.confirmEnrolment({ adminId: 7, code: codeFor(secret), actor, onActivated: hook });
+    expect(seenTx).toBe(db);
+    expect(state.admin.mfaEnrolledAt).toEqual(NOW);
+
+    const second = build();
+    const pending = await second.core.beginEnrolment({ adminId: 7 });
+    await expect(second.core.confirmEnrolment({ adminId: 7, code: codeFor(pending.secret), actor, onActivated: async () => { throw new Error('activation failed'); } })).rejects.toThrow('activation failed');
+    expect(second.state.admin.mfaEnrolledAt).toBeNull();
+    expect(second.state.codes).toHaveLength(0);
+  });
+
   test('a wrong code is INVALID_MFA_CODE and changes nothing', async () => {
     const { core, state } = build();
     const { secret } = await core.beginEnrolment({ adminId: 7 });

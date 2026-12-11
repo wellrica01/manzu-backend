@@ -185,6 +185,7 @@ async function loadAdminActor(adminId, sid) {
       a."disabledAt"               AS disabled_at,
       a."lockedUntil"              AS locked_until,
       a."tokenVersion"             AS token_version,
+      a."recoveryReviewPending"   AS recovery_review_pending,
       CASE
         WHEN ${sid}::text IS NULL THEN true
         ELSE EXISTS (
@@ -230,6 +231,7 @@ function httpStatusFor(code) {
     case 'PIN_CHANGE_REQUIRED':
     case 'DEVICE_APPROVAL_REQUIRED':
     case 'DEVICE_DENIED':
+    case 'RECOVERY_REVIEW_REQUIRED':
       return 403;
     case 'SESSION_REVOKED':
     case 'TOKEN_EXPIRED':
@@ -329,6 +331,11 @@ async function authenticate(req, res, next) {
   } else {
     if (row.disabled_at) {
       return deny(req, res, 'ACCOUNT_SUSPENDED', 'Admin account disabled') || next();
+    }
+    // A-03d: after a recovery code was used, the only things allowed are the admin's own
+    // sign-in security routes (/api/admin/auth/*), so the person must regenerate their codes first.
+    if (row.recovery_review_pending && !String(req.baseUrl || '').startsWith('/api/admin/auth')) {
+      return deny(req, res, 'RECOVERY_REVIEW_REQUIRED', 'Review your recovery codes to continue') || next();
     }
   }
 

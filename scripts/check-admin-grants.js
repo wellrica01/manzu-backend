@@ -10,12 +10,14 @@
  *
  *   node scripts/check-admin-grants.js        exit 0 = clean, exit 1 = ungranted admins
  *
- * "Active" is disabledAt IS NULL until Doc 3 adds the account-state column (A-02/A-03).
+ * "Active" is disabledAt IS NULL and activatedAt set (INVITED accounts are skipped).
  */
 
 function findAdminsWithoutGrants(admins) {
   return (admins || []).filter((admin) => {
     if (admin.disabledAt) return false;
+    // INVITED accounts (A-03c) cannot sign in and receive their grants at activation.
+    if (admin.activatedAt === null) return false;
     const grants = admin.AdminRoleGrants || [];
     return !grants.some((grant) => !grant.revokedAt);
   });
@@ -32,6 +34,7 @@ async function main() {
         email: true,
         role: true,
         disabledAt: true,
+        activatedAt: true,
         AdminRoleGrants: { select: { role: true, revokedAt: true } },
       },
     });

@@ -22,6 +22,7 @@ const authRoutes = require('./routes/auth');
 const sessionRoutes = require('./routes/session');
 const adminRoutes = require('./routes/admin');
 const adminAuthRoutes = require('./routes/admin-auth');
+const adminInvitationRoutes = require('./routes/admin-invitations');
 const consentRoutes = require('./routes/consent');
 const refundRoutes = require('./routes/refunds');
 const deviceRoute = require('./routes/devices');
@@ -247,6 +248,7 @@ app.use((req, res, next) => {
   // has its own limiter.
   app.use('/api/auth', authRoutes);
   app.use('/api/admin/auth', adminAuthRoutes);
+  app.use('/api/admin/invitations', adminInvitationRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/consent', consentRoutes);
   app.use('/api/refunds', refundRoutes);

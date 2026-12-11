@@ -70,10 +70,15 @@ function derivePolicy(chainNames, rest) {
   const hasCapability = chainNames.includes('requireCapability');
   const hasAny = chainNames.includes('requireAnyCapability');
   const hasPublic = chainNames.includes('publicRoute');
-  if (!hasCapability && !hasAny && !hasPublic) return null;
+  const hasSelf = chainNames.includes('selfService');
+  if (!hasCapability && !hasAny && !hasPublic && !hasSelf) return null;
 
   if (hasPublic) {
     return { type: 'public', reason: firstStringArg(rest, 'publicRoute') || null };
+  }
+
+  if (hasSelf) {
+    return { type: 'self-service', reason: firstStringArg(rest, 'selfService') || null };
   }
 
   if (hasAny) {
@@ -135,6 +140,7 @@ const MOUNTS = [
   { prefix: '/api/auth',           file: 'session.js' },
   { prefix: '/api/auth',           file: 'auth.js' },
   { prefix: '/api/admin/auth',     file: 'admin-auth.js' },
+  { prefix: '/api/admin/invitations', file: 'admin-invitations.js' },
   { prefix: '/api/admin',          file: 'admin.js' },
   { prefix: '/api/consent',        file: 'consent.js' },
   { prefix: '/api',                file: 'devices.js' },

@@ -42,37 +42,12 @@ describe('Admin registration security', () => {
     expect(adminAuthService.loginAdmin).not.toHaveBeenCalled();
   });
 
-  test('admin login endpoint remains available', async () => {
-    adminAuthService.loginAdmin.mockResolvedValue({
-      token: 'test-token',
-      admin: {
-        id: 123,
-        email: 'admin@example.com',
-        name: 'Test Admin',
-        role: 'ADMIN',
-      },
-    });
-
+  test('the legacy admin login endpoint is removed: it issued sessions with no second factor (A-03d)', async () => {
     const response = await request(app)
       .post('/api/auth/admin/login')
-      .send({
-        email: 'admin@example.com',
-        password: 'A-Strong-Test-Password-123',
-      });
+      .send({ email: 'admin@example.com', password: 'A-Strong-Test-Password-123' });
 
-    expect(response.status).toBe(200);
-    expect(response.body.message).toBe('Admin login successful');
-    expect(response.body.token).toBe('test-token');
-    expect(response.body.admin).toEqual({
-      id: 123,
-      email: 'admin@example.com',
-      name: 'Test Admin',
-      role: 'ADMIN',
-    });
-
-    expect(adminAuthService.loginAdmin).toHaveBeenCalledWith({
-      email: 'admin@example.com',
-      password: 'A-Strong-Test-Password-123',
-    });
+    expect(response.status).toBe(404);
+    expect(adminAuthService.loginAdmin).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@ const { createAdminLoginCore } = require('../src/domains/auth/admin/admin-login.
 const lockout = require('../src/core/auth/lockout');
 
 function setup(overrides = {}) {
-  const admin = { id: 7, email: 'owner@manzu.ng', name: 'Owner', role: 'SUPER_ADMIN', password: 'hash-ok', failedAttempts: 0, lockedUntil: null, disabledAt: null, ...(overrides.admin || {}) };
+  const admin = { id: 7, email: 'owner@manzu.ng', name: 'Owner', role: 'SUPER_ADMIN', password: 'hash-ok', failedAttempts: 0, lockedUntil: null, disabledAt: null, activatedAt: new Date('2025-07-21'), ...(overrides.admin || {}) };
   const repository = {
     findAdminByEmail: jest.fn(async (email) => (overrides.noAdmin || email !== 'owner@manzu.ng' ? null : admin)),
     updateAdmin: jest.fn(async () => {}),

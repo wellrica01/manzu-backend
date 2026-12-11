@@ -5,7 +5,8 @@
  * the login challenge, the invitation flow and step-up (A-03c, A-03d) call it.
  *
  *  beginEnrolment      new secret, stored ENCRYPTED and still pending; the secret is returned once
- *  confirmEnrolment    one valid code activates MFA, creates ten recovery codes (returned once)
+ *  confirmEnrolment    one valid code activates MFA, creates ten recovery codes (returned once).
+ *                      An optional onActivated(tx) hook runs in the same transaction (A-03c).
  *  verifyCode          TOTP or recovery code. Never throws for a wrong code: it returns
  *                      { ok:false }, so the caller (login) counts the failure toward lockout
  *  regenerateRecoveryCodes   replaces all codes; the caller makes it a T3 action
@@ -55,7 +56,7 @@ function createAdminMfaCore({ prisma, fieldCrypto, totp, recovery, throttle, rec
     return { secret, otpauthUri: totp.buildOtpauthUri({ secret, account: admin.email, issuer }) };
   }
 
-  async function confirmEnrolment({ adminId, code, actor }) {
+  async function confirmEnrolment({ adminId, code, actor, onActivated }) {
     const gate = await throttle.hit({ class: 'mfa', key: 'enrol:' + adminId, windowMs: CONFIRM_WINDOW_MS, max: CONFIRM_ATTEMPTS, lockoutMinutes: 15 });
     if (!gate.allowed) {
       const error = fail(429, 'RATE_LIMITED', 'Too many attempts. Please try again later.');
@@ -89,6 +90,10 @@ function createAdminMfaCore({ prisma, fieldCrypto, totp, recovery, throttle, rec
         { action: 'admin.mfa.enrolled', entityType: 'AdminUser', entityId: adminId, severity: 'warning', visibility: 'admin', after: { method: 'totp', recoveryCodeCount: codes.length } },
         { actor }
       );
+
+      // A-03c: the invitation flow activates the account in THIS transaction, so recovery
+      // codes are only ever shown for an enrolment that fully committed.
+      if (typeof onActivated === 'function') await onActivated(tx);
     });
 
     await Promise.resolve(throttle.reset({ class: 'mfa', key: 'enrol:' + adminId })).catch(() => {});

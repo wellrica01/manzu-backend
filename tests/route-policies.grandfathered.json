@@ -101,7 +101,6 @@
   "POST /api/admin/pharmacological-classes",
   "POST /api/admin/reconciliation/trigger",
   "POST /api/admin/therapeutic-classes",
-  "POST /api/auth/admin/login",
   "POST /api/auth/login",
   "POST /api/auth/logout",
   "POST /api/auth/refresh",

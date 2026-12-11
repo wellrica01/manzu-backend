@@ -12,6 +12,12 @@ async function findAdminByEmail(email) {
   });
 }
 
+async function findAdminById(id) {
+  return await prisma.adminUser.findUnique({
+    where: { id },
+  });
+}
+
 /**
  * Update admin fields (FND-07b2: failedAttempts, lockedUntil).
  * Small wrapper so the admin auth service does not touch prisma directly.
@@ -25,5 +31,6 @@ async function updateAdmin(id, data) {
 
 module.exports = {
   findAdminByEmail,
+  findAdminById,
   updateAdmin,
 };

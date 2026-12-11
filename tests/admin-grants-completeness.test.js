@@ -31,6 +31,14 @@ describe('A-01 admin grant completeness', () => {
     expect(result).toEqual([]);
   });
 
+  test('ignores INVITED accounts (activatedAt null) but not active ones', () => {
+    const result = findAdminsWithoutGrants([
+      { id: 6, email: 'f@x.ng', disabledAt: null, activatedAt: null, AdminRoleGrants: [] },
+      { id: 7, email: 'g@x.ng', disabledAt: null, activatedAt: new Date(), AdminRoleGrants: [] },
+    ]);
+    expect(result.map((a) => a.id)).toEqual([7]);
+  });
+
   test('handles a missing grants relation and an empty list', () => {
     expect(findAdminsWithoutGrants([{ id: 5, email: 'e@x.ng', disabledAt: null }]).map((a) => a.id)).toEqual([5]);
     expect(findAdminsWithoutGrants([])).toEqual([]);

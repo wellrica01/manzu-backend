@@ -18,8 +18,7 @@ const stepupService = require('../domains/auth/pharmacy/stepup.service');
 const deviceKeyService = require('../domains/auth/pharmacy/device-key.service');
 const prisma = require('../core/database/prisma');
 const { deviceInfoFromRequest, deviceIdFromRequest, ipFromRequest } = require('../domains/auth/pharmacy/pharmacy-session.service');
-const adminAuthService = require('../domains/auth/admin/admin-auth.service');
-const { registerSchema, loginSchema, addUserSchema, editUserSchema, adminLoginSchema, acceptInviteSchema, createInviteUserSchema } = require('../utils/adminValidation');
+const { registerSchema, loginSchema, addUserSchema, editUserSchema, acceptInviteSchema, createInviteUserSchema } = require('../utils/adminValidation');
 const { authenticatePharmacy, authorizeRoles } = require('../middleware/auth');
 const { requireCapability } = require('../core/authz/require-capability');
 const { publicRoute } = require('../core/authz/public-route');
@@ -154,24 +153,8 @@ router.post('/login', authLimiter, async (req, res) => {
   }
 });
 
-// POST /auth/admin/login - Login admin
-router.post('/admin/login', authLimiter, async (req, res) => {
-  try {
-    const { email, password } = adminLoginSchema.parse(req.body);
-    const { token, admin } = await adminAuthService.loginAdmin({ email, password });
-    res.status(200).json({
-      message: 'Admin login successful',
-      token,
-      admin: { id: admin.id, email: admin.email, name: admin.name, role: admin.role && admin.role.toUpperCase() },
-    });
-  } catch (error) {
-    console.error('Admin login error:', { message: error.message });
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Validation error', errors: error.errors });
-    }
-    return sendAuthError(res, error, req.requestId, 500);
-  }
-});
+// A-03d: POST /auth/admin/login was removed. It issued sessions with no second factor and is
+// replaced by POST /api/admin/auth/login + /mfa (routes/admin-auth.js).
 
 // POST /auth/add-user - Add new pharmacy user (manager only)
 router.post('/add-user', authenticatePharmacy, authorizeRoles('MANAGER'), requireCapability('team.manage', { tier: 'T2', rate: 'team' }), async (req, res) => {

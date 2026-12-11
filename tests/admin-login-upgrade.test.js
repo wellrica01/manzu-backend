@@ -2,7 +2,7 @@ const { createAdminLoginCore } = require('../src/domains/auth/admin/admin-login.
 const lockout = require('../src/core/auth/lockout');
 
 function setup({ version = 1, rehash } = {}) {
-  const admin = { id: 7, email: 'owner@manzu.ng', name: 'Owner', role: 'SUPER_ADMIN', password: 'hash-ok', passwordHashVersion: version, failedAttempts: 0, lockedUntil: null, disabledAt: null };
+  const admin = { id: 7, email: 'owner@manzu.ng', name: 'Owner', role: 'SUPER_ADMIN', password: 'hash-ok', passwordHashVersion: version, failedAttempts: 0, lockedUntil: null, disabledAt: null, activatedAt: new Date('2025-07-21') };
   const repository = { findAdminByEmail: jest.fn(async () => admin), updateAdmin: jest.fn(async () => {}) };
   const compare = jest.fn(async (plain, hash) => plain === 'right-password' && hash === 'hash-ok');
   const upgrade = {
