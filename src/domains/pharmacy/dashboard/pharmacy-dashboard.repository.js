@@ -164,6 +164,7 @@ async function getRecentSales(pharmacyId) {
       id: true,
       total: true,
       paymentMethod: true,
+      status: true,
       createdAt: true,
     },
     orderBy: { createdAt: 'desc' },

@@ -3,6 +3,7 @@
 // Those live in src/server.js. Tests can now `require('./src/app')` safely.
 
 const express = require('express');
+const { httpsRedirect } = require('./middleware/https-redirect');
 const helmet = require('helmet');
 const cors = require('cors');
 
@@ -161,13 +162,7 @@ app.use((req, res, next) => {
 
   // 4. HTTPS redirect in production
   if (process.env.NODE_ENV === 'production') {
-    app.use((req, res, next) => {
-      if (req.header('x-forwarded-proto') !== 'https') {
-        console.log(`Redirecting HTTP to HTTPS: ${req.url}`);
-        return res.redirect(`https://${req.header('host')}${req.url}`);
-      }
-      next();
-    });
+    app.use(httpsRedirect);
   }
 
   // 5. CORS + preflight

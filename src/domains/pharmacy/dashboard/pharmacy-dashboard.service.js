@@ -57,7 +57,12 @@ async function getDashboardData(pharmacyId) {
     id: s.id,
     type: 'SALE',
     name: 'POS Sale',
+    // `status` keeps its legacy value (the payment method) because the web dashboard reads it.
+    // `saleStatus` is the real state (COMPLETED / VOIDED / REFUNDED): a voided sale must not look like
+    // a normal CASH sale. New clients should read `saleStatus` and `paymentMethod`.
     status: s.paymentMethod?.toUpperCase() || 'PAID',
+    paymentMethod: s.paymentMethod?.toUpperCase() || null,
+    saleStatus: s.status || 'COMPLETED',
     amount: s.total,
     time: s.createdAt,
   }));

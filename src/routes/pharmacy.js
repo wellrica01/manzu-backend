@@ -32,22 +32,9 @@ const { PAYMENT_METHODS, normalizePaymentMethod } = require('../domains/pharmacy
 const router = express.Router();
 const supabase = require('../utils/supabaseClient')
 
-const multer = require('multer');
+const { singleImageUpload, EXT_BY_MIME } = require('../utils/single-image-upload');
 const { createClient } = require('@supabase/supabase-js');
 
-
-// Configure multer for memory storage
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed'));
-    }
-  }
-});
 
 console.log('Loaded pharmacy.js version: 2025-06-19-v3 (deep linking support)');
 
@@ -351,7 +338,7 @@ router.post('/profile/logo',
   authenticatePharmacy, 
   authorizeRoles('MANAGER'), 
   requireCapability('profile.logo', { tier: 'T0', rate: 'upload' }),
-  upload.single('logo'),
+  singleImageUpload('logo'),
   async (req, res) => {
     try {
       if (!req.file) {
@@ -361,8 +348,8 @@ router.post('/profile/logo',
       const { pharmacyId } = req.user;
       const file = req.file;
       
-      // Generate unique filename
-      const fileExt = file.originalname.split('.').pop();
+      // Generate unique filename. The extension comes from the checked MIME type, not the client's file name.
+      const fileExt = EXT_BY_MIME[file.mimetype];
       const fileName = `pharmacy-logos/${pharmacyId}-${Date.now()}.${fileExt}`;
 
       // Upload to Supabase Storage
